@@ -1,0 +1,32 @@
+# Données & poids : versionnés par DVC, jamais par Git
+/data/raw/*
+!/data/raw/*.dvc
+!/data/raw/.gitignore
+/data/processed
+/models/*
+!/models/.gitkeep
+!/models/metadata.json
+!/models/reference_stats.json
+!/models/benchmark_summary.json
+!/models/.gitignore
+# MLflow local
+mlflow.db
+mlruns/
+mlartifacts/
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.env
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/public/samples/*.jpg
+# Rapport LaTeX
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+deploy/.env

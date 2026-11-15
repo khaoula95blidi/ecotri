@@ -1,0 +1,32 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-eco-50: #effaf3;
+  --color-eco-100: #d8f3e1;
+  --color-eco-500: #22a35a;
+  --color-eco-600: #178447;
+  --color-eco-700: #136a3b;
+  --color-eco-900: #0c3d23;
+}
+
+html,
+body {
+  @apply bg-slate-50 text-slate-800 antialiased;
+}
+.card {
+  @apply bg-white rounded-2xl shadow-sm ring-1 ring-slate-200;
+}
+.btn-primary {
+  @apply px-4 py-2 rounded-lg bg-eco-600 text-white font-medium hover:bg-eco-700 transition disabled:opacity-50;
+}
+.btn-secondary {
+  @apply px-4 py-2 rounded-lg bg-white ring-1 ring-slate-300 font-medium hover:bg-slate-50 transition;
+}
+@keyframes grow {
+  from {
+    width: 0;
+  }
+}
+.bar-grow {
+  animation: grow 0.7s ease-out;
+}
