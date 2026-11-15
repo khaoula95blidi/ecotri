@@ -1,0 +1,104 @@
+# Pipeline reproductible : `dvc repro` (ou `dvc exp run -S train.model=mobilenetv3_large_100`)
+stages:
+  prepare:
+    cmd: python -m src.data.dataset
+    deps:
+      - src/data/dataset.py
+      - data/raw/garbage_classification
+    params:
+      - data
+    outs:
+      - data/processed
+
+  train:
+    cmd: python -m src.models.train
+    deps:
+      - src/models/train.py
+      - src/models/architecture.py
+      - src/models/losses.py
+      - src/data/dataset.py
+      - data/processed
+    params:
+      - train
+    outs:
+      - models/best.pt
+    plots:
+      - reports/train_history.csv:
+          x: epoch
+          y: val_f1_macro
+    metrics:
+      - reports/train_metrics.json:
+          cache: false
+
+  # --- Benchmark : une étape par architecture (foreach) puis comparaison statistique ---
+  train_bench:
+    foreach: ${benchmark.models}
+    do:
+      cmd: >-
+        python -m src.models.train --model ${item} --epochs ${benchmark.epochs}
+        --out-dir models/benchmark/${item} --run-name bench-${item} --tag group=benchmark
+      deps:
+        - src/models/train.py
+        - src/models/architecture.py
+        - src/models/losses.py
+        - src/data/dataset.py
+        - data/processed
+      params:
+        - train
+        - benchmark.epochs
+      outs:
+        - models/benchmark/${item}/best.pt
+      metrics:
+        - models/benchmark/${item}/train_metrics.json:
+            cache: false
+
+  benchmark:
+    cmd: python -m src.models.benchmark
+    deps:
+      - src/models/benchmark.py
+      - models/benchmark/mobilenetv3_large_100/best.pt
+      - models/benchmark/resnet50/best.pt
+      - models/benchmark/efficientnetv2_rw_s/best.pt
+      - models/benchmark/convnext_tiny/best.pt
+      - data/processed
+    params:
+      - benchmark
+    outs:
+      - reports/benchmark/f1_ci.png:
+          cache: false
+      - reports/benchmark/pareto.png:
+          cache: false
+      - models/benchmark_summary.json:
+          cache: false
+    metrics:
+      - reports/benchmark/benchmark.json:
+          cache: false
+    plots:
+      - reports/benchmark/benchmark.csv:
+          cache: false
+          template: bar_horizontal
+          x: f1_macro
+          y: model
+
+  evaluate:
+    cmd: python -m src.models.evaluate
+    deps:
+      - src/models/evaluate.py
+      - src/utils/gradcam.py
+      - src/utils/preprocessing.py
+      - src/utils/image_stats.py
+      - models/best.pt
+      - data/processed
+    outs:
+      - models/model.onnx
+      - models/model_int8.onnx
+      - models/metadata.json:
+          cache: false
+      - models/reference_stats.json:
+          cache: false
+    metrics:
+      - reports/metrics.json:
+          cache: false
+    plots:
+      - reports/confusion_matrix.png
+      - reports/gradcam_examples.png

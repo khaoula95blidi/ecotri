@@ -1,0 +1,27 @@
+# Reverse proxy + HTTPS automatique (Let's Encrypt). DOMAIN est lu depuis deploy/.env
+# Exemple sans nom de domaine acheté : DOMAIN=20-61-12-34.sslip.io (IP publique de la VM avec des tirets)
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Grafana servi sous /grafana (GF_SERVER_SERVE_FROM_SUB_PATH=true -> on garde le préfixe)
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
+
+	# Frontend React (Nginx) : sert l'app et proxifie /api/* vers FastAPI
+	handle {
+		reverse_proxy frontend:80
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

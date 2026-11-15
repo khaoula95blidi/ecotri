@@ -1,0 +1,2 @@
+# Optionnel : Grad-CAM (/predict/visualize) — installé en CPU-only dans le Dockerfile
+timm>=1.0

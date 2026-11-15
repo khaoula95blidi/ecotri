@@ -1,0 +1,133 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx,booktabs,hyperref,xcolor,listings,float,amsmath}
+\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single}
+\graphicspath{{../reports/}}
+
+\title{\textbf{EcoTri} : tri intelligent des déchets par vision artificielle\\
+\large Industrialisation d'un classifieur CNN avec un cycle MLOps complet}
+\author{Membre 1 (Deep Learning) \and Membre 2 (MLOps) \and Membre 3 (Backend \& Ops) \and Membre 4 (Frontend) \\ Cycle Ingénieur IA \& Data Science -- TEK-UP \\ Enseignant : Haythem Ghazouani}
+\date{Année universitaire 2026--2027}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+% 5-6 lignes : problème, approche (ConvNeXt-T + Focal Loss + MixUp/CutMix), résultat clé
+% (F1-macro test = XX\%), gain INT8 (latence /2, taille /3), architecture déployée.
+\end{abstract}
+\tableofcontents
+\newpage
+
+\section{Introduction et problématique}
+% Enjeux du tri sélectif, erreurs de tri, intérêt d'un système automatique.
+% Objectif : classer 12 catégories et recommander le bac.
+
+\section{Données}
+\subsection{Jeu de données}
+% Garbage Classification (Kaggle, 12 classes, ~15 150 images). Tableau des effectifs par classe.
+\subsection{Nettoyage et prévention des fuites}
+% Images corrompues, doublons MD5 retirés AVANT le split (cf. data/processed/stats.json),
+% split stratifié 70/15/15, normalisation ImageNet fixe, augmentation sur le train uniquement.
+\subsection{Déséquilibre des classes}
+% Ratio max/min, justification de la Focal Loss et des poids de classe.
+
+\section{Modélisation}
+\subsection{Baseline : MobileNetV3-Large}
+\subsection{Modèle avancé : ConvNeXt-Tiny}
+% Transfer learning ImageNet, warm-up tête gelée (1 époque) puis fine-tuning complet,
+% AdamW + cosine, AMP.
+\subsection{Fonction de perte et régularisation}
+\begin{equation}
+  \mathcal{L}_{focal} = -\sum_{c} \alpha_c \, y_c \, (1-p_c)^{\gamma} \log p_c
+\end{equation}
+% MixUp / CutMix (cibles soft), RandAugment, RandomErasing.
+
+\section{Organisation de l'équipe}
+% Rôles (CONTRIBUTING.md), Git flow (main/develop/feat), revues croisées, planning par jalon.
+% Périmètre enrichi pour 4 : benchmark multi-architectures, déploiement cloud, Prometheus/Grafana + dérive.
+
+\section{Résultats expérimentaux}
+\subsection{Benchmark multi-architectures}
+% Protocole : même split, seed, budget d'époques, loss et augmentations pour les 4 modèles.
+\begin{table}[H]\centering\small
+\caption{Benchmark (test set, IC 95 \% bootstrap, McNemar vs meilleur modèle)}
+\begin{tabular}{lrcrrrr}\toprule
+Modèle & Params & F1-macro [IC 95 \%] & Top-2 & Lat. INT8 (ms) & INT8 (Mo) & $p$ McNemar \\\midrule
+MobileNetV3-L (baseline) & 5.5M & -- & -- & -- & -- & -- \\
+ResNet-50 & 25.6M & -- & -- & -- & -- & -- \\
+EfficientNetV2-S & 24M & -- & -- & -- & -- & -- \\
+ConvNeXt-T & 27.8M & -- & -- & -- & -- & réf. \\\bottomrule
+\end{tabular}\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.48\linewidth]{benchmark/f1_ci.png}\hfill
+\includegraphics[width=0.48\linewidth]{benchmark/pareto.png}
+\caption{F1-macro avec IC 95 \% et compromis précision / latence INT8}
+\end{figure}
+
+\subsection{Études d'ablation}
+\begin{table}[H]\centering
+\caption{Ablations sur ConvNeXt-T}
+\begin{tabular}{lcc}\toprule
+Configuration & F1-macro & Rappel classe minoritaire \\\midrule
+CE, sans MixUp/CutMix & -- & -- \\
+CE pondérée + MixUp/CutMix & -- & -- \\
+Focal ($\gamma=2$) + MixUp/CutMix (final) & -- & -- \\\bottomrule
+\end{tabular}\end{table}
+
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.75\linewidth]{confusion_matrix.png}
+\caption{Matrice de confusion normalisée (test)}
+\end{figure}
+% Analyse critique : confusions verre brun/vert/blanc, papier/carton ; classes faibles.
+
+\subsection{Explicabilité Grad-CAM}
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{gradcam_examples.png}
+\caption{Cartes Grad-CAM sur des exemples de test}
+\end{figure}
+
+\subsection{Localisation faiblement supervisée}
+% Boîte englobante dérivée de la carte Grad-CAM (seuil 50 \% du maximum), rendue dans un canvas
+% avec une couleur par classe. Limites : une seule boîte, résolution 7x7 de la carte à 224 px.
+
+\subsection{Optimisation pour l'inférence}
+% Dynamique (MatMul/Gemm seulement) vs statique QDQ per-channel calibrée sur la validation :
+% la dynamique est sans effet sur un CNN pur (ResNet : 44.7 -> 44.7 Mo), la statique divise par 4.
+\begin{table}[H]\centering
+\caption{ONNX FP32 vs FP16 vs INT8 statique (CPU, batch 1)}
+\begin{tabular}{lccc}\toprule
+Format & Taille (Mo) & Latence (ms) & F1-macro test \\\midrule
+ONNX FP32 & -- & -- & -- \\
+ONNX FP16 & -- & -- & -- \\
+ONNX INT8 statique QDQ & -- & -- & -- \\\bottomrule
+\end{tabular}\end{table}
+
+\section{Cycle MLOps}
+\subsection{Versioning DVC} % dvc.yaml (prepare/train/evaluate), remote DagsHub, dvc exp
+\subsection{Tracking MLflow et Model Registry} % captures UI, alias staging/production
+\subsection{Conteneurisation} % multi-stage, volume models/, healthchecks
+\subsection{CI/CD GitHub Actions} % capture des workflows au vert
+\subsection{Monitoring Prometheus / Grafana}
+% Métriques exposées (/metrics), dashboard provisionné, 6 règles d'alerte (capture Grafana).
+\subsection{Détection de dérive des données}
+% KS fenêtre glissante vs référence train, Bonferroni, TVD des prédictions, expérience simulate_drift.py.
+\subsection{Déploiement cloud}
+% VM, Caddy HTTPS, GHCR, workflow CD, smoke test, rollback.
+
+\section{Architecture logicielle}
+\subsection{API FastAPI} % endpoints, Pydantic, codes HTTP, ONNX vs PyTorch pour Grad-CAM
+\subsection{Frontend React} % captures : upload, galerie, webcam, Grad-CAM, latences
+
+\section{Limites et perspectives}
+% Images web-scrapées (biais : vêtements propres), détection multi-objets (YOLO),
+% déploiement edge (Raspberry Pi), monitoring de dérive.
+
+\section{Conclusion}
+
+\end{document}

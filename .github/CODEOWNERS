@@ -1,0 +1,10 @@
+# Revue automatique demandée au propriétaire de chaque zone.
+# Remplacer les pseudos ci-dessous par les identifiants GitHub réels de l'équipe, puis décommenter.
+# /src/                 @m1-github
+# /notebooks/           @m1-github
+# /dvc.yaml             @m2-github
+# /.github/workflows/   @m2-github
+# /backend/             @m3-github
+# /monitoring/          @m3-github
+# /deploy/              @m3-github
+# /frontend/            @m4-github

@@ -1,0 +1,41 @@
+# Hyperparamètres centralisés (lus par src/ et suivis par DVC + MLflow)
+data:
+  raw_dir: data/raw/garbage_classification   # dossiers = classes (12)
+  processed_dir: data/processed
+  val_size: 0.15
+  test_size: 0.15
+  seed: 42
+  img_size: 224
+
+train:
+  model: convnext_tiny          # baseline : mobilenetv3_large_100 | avancé : convnext_tiny | efficientnetv2_rw_s
+  pretrained: true
+  epochs: 15
+  batch_size: 32
+  lr: 0.0003
+  weight_decay: 0.05
+  loss: focal                   # ce | weighted_ce | focal
+  focal_gamma: 2.0
+  use_class_weights: true       # alpha de la focal loss / poids de la CE
+  mixup_cutmix: true            # MixUp / CutMix (batch-level)
+  mix_prob: 0.5
+  label_smoothing: 0.0
+  freeze_epochs: 1              # warm-up : seule la tête est entraînée
+  patience: 4                   # early stopping sur macro-F1 val
+  num_workers: 2
+  seed: 42
+
+mlflow:
+  experiment: ecotri-waste-classification
+  registered_model: ecotri-classifier
+
+# Benchmark multi-architectures (exigence groupe de 4 : "comparaison rigoureuse de multiples architectures")
+# Même split, même seed, même budget d'époques, même loss/augmentations -> comparaison équitable
+benchmark:
+  models:
+    - mobilenetv3_large_100     # baseline légère (5.5M)
+    - resnet50                  # CNN classique de référence (25.6M)
+    - efficientnetv2_rw_s       # compound scaling (24M)
+    - convnext_tiny             # CNN "modernisé" (28M)
+  epochs: 10
+  latency_budget_ms: 100        # contrainte de production pour la recommandation (CPU, INT8, batch 1)

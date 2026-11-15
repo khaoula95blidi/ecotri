@@ -1,0 +1,75 @@
+# Lancement complet : docker-compose up --build
+#   Frontend : http://localhost:8080 | API (Swagger) : http://localhost:8000/docs
+#   Prometheus : http://localhost:9090 | Grafana : http://localhost:3000 (admin / ecotri)
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        ENABLE_GRADCAM: "true"
+    image: ${REGISTRY:-ecotri}/ecotri-backend:${TAG:-latest}
+    container_name: ecotri-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models:/app/models:ro          # poids + reference_stats.json récupérés via `dvc pull`
+    environment:
+      ECOTRI_ONNX_FILE: model_int8.onnx
+      ECOTRI_CORS_ORIGINS: '["http://localhost:8080","http://localhost:5173"]'
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ${REGISTRY:-ecotri}/ecotri-frontend:${TAG:-latest}
+    container_name: ecotri-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: ecotri-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: ecotri-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-ecotri}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"            # lecture seule sans login (démo)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ecotri.json
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
+      GF_SERVER_SERVE_FROM_SUB_PATH: ${GRAFANA_SUB_PATH:-false}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  grafana-data:
