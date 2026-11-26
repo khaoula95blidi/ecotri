@@ -85,7 +85,7 @@ curl -s -X POST -H "X-Admin-Token: $ECOTRI_ADMIN_TOKEN" http://localhost:8000/ad
 | `ECOTRI_MODEL_SOURCE` | `local` | `local` (dossier `models/`) ou `mlflow` (Model Registry) |
 | `ECOTRI_MODEL_ALIAS` | `production` | alias chargé quand la source est `mlflow` |
 | `ECOTRI_MLFLOW_TRACKING_URI` | — | serveur MLflow |
-| `ECOTRI_ONNX_FILE` | `model_int8.onnx` | repli automatique sur `model.onnx` |
+| `ECOTRI_ONNX_FILE` | `auto` | `auto` = fichier validé par l'évaluation (`metadata.serving_file` : INT8 seulement si la chute de F1 ≤ 0,02, sinon FP32) |
 | `ECOTRI_ENABLE_DETECTION` | `true` | charge le détecteur YOLO |
 | `ECOTRI_DETECTION_CONF` / `_IOU` | metadata | seuils de détection |
 | `ECOTRI_PREDICTION_LOG` | `logs/predictions.jsonl` | journal structuré des prédictions (Evidently) |

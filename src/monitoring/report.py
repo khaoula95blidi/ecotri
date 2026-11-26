@@ -82,6 +82,10 @@ def build_report(api: str | None = None, prometheus: str | None = None) -> str:
                 f"{_fmt(m.get('onnx_fp32_latency_ms'), 1)} / {_fmt(m.get('onnx_int8_latency_ms'), 1)}",
             ),
             (
+                "Modèle servi : latence CPU (ms) / F1-macro test",
+                f"{_fmt(m.get('serving_latency_ms'), 1)} / {_fmt(m.get('serving_test_f1_macro'))}",
+            ),
+            (
                 "Taille FP32 / INT8 (Mo)",
                 f"{_fmt(m.get('onnx_fp32_size_mb'), 1)} / {_fmt(m.get('onnx_int8_size_mb'), 1)}",
             ),

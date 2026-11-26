@@ -62,11 +62,11 @@ detection:
   test_size: 0.15
   seed: 42
   max_side: 1024                # images ré-enregistrées (EXIF corrigé) avec ce côté max
-  model: yolo11n.pt             # yolo11n.pt | yolo11s.pt | yolov8n.pt (poids COCO pré-entraînés)
-  imgsz: 640
-  epochs: 60
-  batch: 16
-  patience: 15
+  model: yolo11s.pt             # yolo11n.pt (baseline : mAP50 test 0.14) | yolo11s.pt | yolo11m.pt
+  imgsz: 960                    # TACO : beaucoup de petits objets -> résolution plus élevée
+  epochs: 150
+  batch: 8
+  patience: 30
   workers: 2
   conf: 0.25                    # seuil de confiance en service
   iou: 0.45                     # seuil NMS
@@ -78,7 +78,7 @@ quality_gate:
     metric: test_f1_macro
     min_value: 0.85
     max_regression: 0.005       # tolérance vs production
-    max_latency_ms: 150         # onnx_int8_latency_ms
+    max_latency_ms: 150         # serving_latency_ms (INT8 si validé, sinon FP32)
   detector:
     metric: test_map50
     min_value: 0.30

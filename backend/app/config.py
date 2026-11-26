@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     model_cache_dir: Path = ROOT / ".model_cache"
 
     model_dir: Path = ROOT / "models"
-    onnx_file: str = "model_int8.onnx"  # repli automatique sur model.onnx
+    onnx_file: str = "auto"  # auto = metadata.serving_file ; sinon nom de fichier (repli sur model.onnx)
     checkpoint_file: str = "best.pt"  # utilisé uniquement pour Grad-CAM
     enable_gradcam: bool = True
     enable_detection: bool = True

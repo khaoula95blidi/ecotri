@@ -35,7 +35,7 @@ from sklearn.metrics import accuracy_score, f1_score, top_k_accuracy_score  # no
 
 from src.data.dataset import build_dataloaders  # noqa: E402
 from src.models.architecture import build_model, count_params  # noqa: E402
-from src.models.evaluate import calibration_batches, export_onnx, quantize_int8  # noqa: E402
+from src.models.evaluate import calibration_batches, export_onnx, quantize_static_variant  # noqa: E402
 from src.utils.common import MODELS_DIR, REPORTS_DIR, ROOT, load_json, load_params, save_json  # noqa: E402
 
 BENCH_DIR = MODELS_DIR / "benchmark"
@@ -199,7 +199,9 @@ def main() -> None:
         fp32, fp16, int8 = d / "model.onnx", d / "model_fp16.onnx", d / "model_int8.onnx"
         export_onnx(model, dp["img_size"], fp32)
         has_fp16 = to_fp16(fp32, fp16)
-        quant_method = quantize_int8(fp32, int8, calib)
+        # même variante pour toutes les architectures (comparaison équitable) : Conv/MatMul/Gemm per-channel
+        quantize_static_variant(fp32, int8, calib, ["Conv", "MatMul", "Gemm"])
+        quant_method = "static_qdq_conv_matmul"
         s32 = ort.InferenceSession(str(fp32), providers=["CPUExecutionProvider"])
         s8 = ort.InferenceSession(str(int8), providers=["CPUExecutionProvider"])
         pred8 = ort_preds(s8, x_test)
