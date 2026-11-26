@@ -1,4 +1,7 @@
-# Pipeline reproductible : `dvc repro` (ou `dvc exp run -S train.model=mobilenetv3_large_100`)
+# Pipeline reproductible (une seule commande : `dvc repro`)
+#   Classification : prepare -> cross_validate (baseline k-fold) / train -> evaluate ; train_bench@4 -> benchmark
+#   Détection YOLO : prepare_det -> train_det -> evaluate_det
+# Ablations : `dvc exp run -S train.loss=weighted_ce` ; `dvc exp show` pour comparer.
 stages:
   prepare:
     cmd: python -m src.data.dataset
@@ -44,7 +47,12 @@ stages:
         - src/data/dataset.py
         - data/processed
       params:
-        - train
+        - train.loss
+        - train.lr
+        - train.batch_size
+        - train.mixup_cutmix
+        - train.freeze_epochs
+        - train.seed
         - benchmark.epochs
       outs:
         - models/benchmark/${item}/best.pt
@@ -96,9 +104,85 @@ stages:
           cache: false
       - models/reference_stats.json:
           cache: false
+    params:
+      - quality_gate.classifier
     metrics:
       - reports/metrics.json:
+          cache: false
+      - reports/gate.json:
           cache: false
     plots:
       - reports/confusion_matrix.png
       - reports/gradcam_examples.png
+
+  # --- Baseline + validation croisée stratifiée (embeddings figés + régression logistique) ---
+  cross_validate:
+    cmd: python -m src.models.cross_validate
+    deps:
+      - src/models/cross_validate.py
+      - data/processed
+    params:
+      - cv
+    metrics:
+      - reports/cv_metrics.json:
+          cache: false
+
+  # --- Détection d'objets YOLO ---
+  prepare_det:
+    cmd: python -m src.data.detection
+    deps:
+      - src/data/detection.py
+      - configs/detection_classes.yaml
+      - data/raw/taco
+    params:
+      - detection.source
+      - detection.raw_dir
+      - detection.val_size
+      - detection.test_size
+      - detection.seed
+      - detection.max_side
+    outs:
+      - data/processed_detection
+
+  train_det:
+    cmd: python -m src.models.detection.train_yolo
+    deps:
+      - src/models/detection/train_yolo.py
+      - data/processed_detection
+    params:
+      - detection.model
+      - detection.imgsz
+      - detection.epochs
+      - detection.batch
+      - detection.patience
+    outs:
+      - models/detection/best.pt
+    metrics:
+      - reports/detection/train_metrics.json:
+          cache: false
+    plots:
+      - reports/detection/train_history.csv:
+          cache: false
+          x: epoch
+          y: metrics/mAP50-95(B)
+
+  evaluate_det:
+    cmd: python -m src.models.detection.evaluate_yolo
+    deps:
+      - src/models/detection/evaluate_yolo.py
+      - src/utils/yolo.py
+      - models/detection/best.pt
+      - data/processed_detection
+    params:
+      - detection.conf
+      - detection.iou
+      - quality_gate.detector
+    outs:
+      - models/detection/model.onnx
+      - models/detection/metadata.json:
+          cache: false
+    metrics:
+      - reports/detection/metrics.json:
+          cache: false
+      - reports/detection/gate.json:
+          cache: false

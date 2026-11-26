@@ -32,8 +32,7 @@ from src.utils.common import (
     load_params,
     save_json,
 )
-
-IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+from src.data.validation import IMG_EXT, validate_image, validate_splits
 
 
 # --------------------------------------------------------------------------- #
@@ -62,14 +61,9 @@ def remove_corrupted_and_duplicates(df: pd.DataFrame) -> tuple[pd.DataFrame, dic
     hashes, ok = [], []
     for p in df["path"]:
         full = ROOT / p
-        try:
-            with Image.open(full) as im:
-                im.verify()
-            ok.append(True)
-            hashes.append(_md5(full))
-        except Exception:
-            ok.append(False)
-            hashes.append(None)
+        valid = validate_image(full) is None
+        ok.append(valid)
+        hashes.append(_md5(full) if valid else None)
     df = df.assign(ok=ok, md5=hashes)
     n_corrupted = int((~df["ok"]).sum())
     df = df[df["ok"]]
@@ -85,7 +79,7 @@ def remove_corrupted_and_duplicates(df: pd.DataFrame) -> tuple[pd.DataFrame, dic
         "label_conflicts_removed": n_conflict,
         "duplicates_removed": n_before - len(df),
     }
-    return df.drop(columns=["ok", "md5"]).reset_index(drop=True), report
+    return df.drop(columns=["ok"]).reset_index(drop=True), report
 
 
 def prepare_splits(raw_dir: Path, out_dir: Path, val_size: float, test_size: float, seed: int) -> dict:
@@ -105,6 +99,10 @@ def prepare_splits(raw_dir: Path, out_dir: Path, val_size: float, test_size: flo
         tmp_df, test_size=rel_test, stratify=tmp_df["target"], random_state=seed
     )
 
+    check = validate_splits({"train": train_df, "val": val_df, "test": test_df}, classes)
+    if not check.ok:
+        raise ValueError(f"Validation des splits échouée : {check.errors}")
+
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, split in [("train", train_df), ("val", val_df), ("test", test_df)]:
         split.sort_values("path").to_csv(out_dir / f"{name}.csv", index=False)
@@ -115,6 +113,7 @@ def prepare_splits(raw_dir: Path, out_dir: Path, val_size: float, test_size: flo
         "n_clean": len(df),
         "splits": {"train": len(train_df), "val": len(val_df), "test": len(test_df)},
         "class_counts_train": dict(Counter(train_df["label"])),
+        "validation": check.as_dict(),
         "imbalance_ratio": round(
             max(Counter(train_df["label"]).values()) / min(Counter(train_df["label"]).values()), 2
         ),

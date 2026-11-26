@@ -1,0 +1,6 @@
+outs:
+- md5: b17abb027f27b76f4e1ed68fc885e23b.dir
+  size: 2625185876
+  nfiles: 1501
+  hash: md5
+  path: taco

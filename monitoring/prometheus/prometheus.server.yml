@@ -1,0 +1,31 @@
+# Prometheus sur le serveur : scrape les API de staging et de prod (label env), alertes -> Alertmanager.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+  external_labels:
+    project: ecotri
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: ecotri-backend-prod
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend-prod:8000"]
+        labels: { env: prod }
+
+  - job_name: ecotri-backend-staging
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend-staging:8000"]
+        labels: { env: staging }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

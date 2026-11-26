@@ -1,15 +1,18 @@
-# Entraînement / MLOps (Colab, Kaggle ou local)
+# Entraînement / MLOps (local, VM, Colab, image docker/train.Dockerfile)
 torch>=2.3
 torchvision>=0.18
 timm>=1.0
+ultralytics>=8.3             # YOLO11 / YOLOv8 (détection) — licence AGPL-3.0
 scikit-learn>=1.4
 pandas>=2.2
 matplotlib>=3.8
 pillow>=10.3
 pyyaml>=6.0
-mlflow>=2.14
+mlflow>=2.14                 # tracking + Model Registry (client)
 onnx>=1.16
 onnxscript>=0.1
 onnxruntime>=1.18
-dvc>=3.50
+dvc[s3]>=3.50                # versioning données/artefacts, remote MinIO (S3)
+prefect>=3.0                 # orchestration (flows, schedules, retries)
+evidently>=0.7,<0.8          # rapports de dérive hors-ligne
 -r backend/requirements-dev.txt

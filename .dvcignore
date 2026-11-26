@@ -1,3 +1,6 @@
 # Fichiers ignorés par DVC
 **/.DS_Store
 **/Thumbs.db
+
+# caches de labels créés par Ultralytics dans le dataset YOLO (non versionnés)
+*.cache

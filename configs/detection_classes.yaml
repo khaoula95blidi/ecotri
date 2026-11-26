@@ -1,0 +1,64 @@
+# Correspondance supercatégories TACO (http://tacodataset.org) -> classes de détection EcoTri.
+# Les classes de détection sont regroupées par flux de tri (bac) pour rester exploitables
+# avec ~1 500 images annotées (28 supercatégories TACO -> 7 classes).
+classes:
+  - plastic
+  - metal
+  - glass
+  - paper_cardboard
+  - organic
+  - battery
+  - other
+
+bins:
+  plastic: Bac jaune (emballages)
+  metal: Bac jaune (emballages)
+  glass: Conteneur verre
+  paper_cardboard: Bac papier / carton
+  organic: Compost / biodéchets
+  battery: Point de collecte piles
+  other: Ordures ménagères
+
+taco_supercategories:
+  Aluminium foil: metal
+  Battery: battery
+  Blister pack: plastic
+  Bottle: plastic            # majoritairement PET dans TACO ; les bouteilles en verre sont "Glass bottle" (catégorie)
+  Bottle cap: plastic
+  Broken glass: glass
+  Can: metal
+  Carton: paper_cardboard
+  Cup: paper_cardboard
+  Food waste: organic
+  Glass jar: glass
+  Lid: plastic
+  Other plastic: plastic
+  Paper: paper_cardboard
+  Paper bag: paper_cardboard
+  Plastic bag & wrapper: plastic
+  Plastic container: plastic
+  Plastic glooves: plastic
+  Plastic utensils: plastic
+  Pop tab: metal
+  Rope & strings: other
+  Scrap metal: metal
+  Shoe: other
+  Squeezable tube: plastic
+  Straw: plastic
+  Styrofoam piece: other
+  Unlabeled litter: other
+  Cigarette: other
+
+# Exceptions au niveau catégorie (prioritaires sur la supercatégorie)
+taco_categories:
+  Glass bottle: glass
+  Glass cup: glass
+  Metal bottle cap: metal
+  Metal lid: metal
+  Food Can: metal
+  Aerosol: metal
+  Drink can: metal
+  Paper cup: paper_cardboard
+  Disposable plastic cup: plastic
+  Foam cup: other
+  Plastic lid: plastic

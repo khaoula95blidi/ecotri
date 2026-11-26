@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import BenchmarkView from './components/BenchmarkView'
+import DetectionView from './components/DetectionView'
 import Dropzone from './components/Dropzone'
 import Gallery from './components/Gallery'
 import MonitoringPanel from './components/MonitoringPanel'
@@ -7,15 +8,19 @@ import ResultPanel from './components/ResultPanel'
 import Webcam from './components/Webcam'
 import { useBackendStatus } from './hooks/useBackendStatus'
 import { api, ApiError } from './services/api'
-import { pct, type AnalysisResult, type ExplainResponse, type MonitoringStats } from './types'
+import { pct, type AnalysisResult, type DetectionResult, type ExplainResponse, type MonitoringStats } from './types'
 
 type View = 'analyse' | 'mlops'
+type Mode = 'classify' | 'detect'
 type Tab = 'upload' | 'gallery' | 'webcam'
 // Liens outils : en local (ports 8080 / 5173) -> services docker ; en production -> sous-chemin Caddy
 const LOCAL = ['8080', '5173'].includes(window.location.port)
 const GRAFANA_URL = LOCAL ? 'http://localhost:3000' : '/grafana/'
 const PROMETHEUS_URL = LOCAL ? 'http://localhost:9090' : null
-const SWAGGER_URL = LOCAL ? 'http://localhost:8000/docs' : null
+const SWAGGER_URL = LOCAL ? 'http://localhost:8000/docs' : '/api/docs'
+const BASE_DOMAIN = window.location.hostname.replace(/^staging\./, '')
+const MLFLOW_URL = LOCAL ? 'http://localhost:5000' : `https://mlflow.${BASE_DOMAIN}`
+const PREFECT_URL = LOCAL ? 'http://localhost:4200' : `https://prefect.${BASE_DOMAIN}`
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'upload', label: '📁 Importer' },
@@ -27,7 +32,9 @@ export default function App() {
   const { health, metadata } = useBackendStatus()
   const [view, setView] = useState<View>('analyse')
   const [tab, setTab] = useState<Tab>('upload')
+  const [mode, setMode] = useState<Mode>('classify')
   const [result, setResult] = useState<AnalysisResult | null>(null)
+  const [detection, setDetection] = useState<DetectionResult | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [explanation, setExplanation] = useState<ExplainResponse | null>(null)
   const [monitoring, setMonitoring] = useState<MonitoringStats | null>(null)
@@ -64,6 +71,19 @@ export default function App() {
       setLoading(true)
       setError(null)
 
+      if (mode === 'detect') {
+        try {
+          setDetection(await api.detect(file, file.name))
+        } catch (e) {
+          setDetection(null)
+          setError(e instanceof ApiError ? e.message : 'Erreur inattendue.')
+        } finally {
+          setLoading(false)
+          busy.current = false
+        }
+        return
+      }
+
       if (!live && health?.gradcam_available) {
         api
           .explain(file, file.name)
@@ -82,8 +102,17 @@ export default function App() {
         refreshMonitoring()
       }
     },
-    [health?.gradcam_available, refreshMonitoring],
+    [health?.gradcam_available, refreshMonitoring, mode],
   )
+
+  const switchMode = (m: Mode) => {
+    setMode(m)
+    setError(null)
+    setResult(null)
+    setDetection(null)
+    setExplanation(null)
+    swapUrl(setPreviewUrl, null)
+  }
 
   return (
     <>
@@ -118,7 +147,9 @@ export default function App() {
               className={`w-2.5 h-2.5 rounded-full ${!health ? 'bg-red-500' : health.status === 'ok' ? 'bg-green-400' : 'bg-amber-400'}`}
             />
             <span>{!health ? 'API hors ligne' : health.status === 'ok' ? 'API en ligne' : 'API dégradée'}</span>
+            {health?.env && <span className="px-2 py-0.5 rounded bg-white/20 uppercase text-xs font-semibold">{health.env}</span>}
             {health?.model_version && <span className="px-2 py-0.5 rounded bg-white/10">modèle v{health.model_version}</span>}
+            {health?.detector_loaded && <span className="px-2 py-0.5 rounded bg-white/10">YOLO v{health.detector_version}</span>}
             {health && <span className="px-2 py-0.5 rounded bg-white/10">{health.gpu_available ? 'GPU' : 'CPU'}</span>}
           </div>
         </div>
@@ -139,11 +170,15 @@ export default function App() {
                     Prometheus ↗
                   </a>
                 )}
-                {SWAGGER_URL && (
-                  <a className="btn-secondary !py-1" href={SWAGGER_URL} target="_blank" rel="noreferrer">
-                    Swagger ↗
-                  </a>
-                )}
+                <a className="btn-secondary !py-1" href={SWAGGER_URL} target="_blank" rel="noreferrer">
+                  Swagger ↗
+                </a>
+                <a className="btn-secondary !py-1" href={MLFLOW_URL} target="_blank" rel="noreferrer">
+                  MLflow ↗
+                </a>
+                <a className="btn-secondary !py-1" href={PREFECT_URL} target="_blank" rel="noreferrer">
+                  Prefect ↗
+                </a>
               </div>
             </div>
             <MonitoringPanel stats={monitoring} detailed />
@@ -159,6 +194,29 @@ export default function App() {
         <main className="max-w-6xl mx-auto px-4 py-6 grid gap-6 lg:grid-cols-2">
           {/* Sources d'images */}
           <section className="card p-5 space-y-4">
+            <div className="flex gap-1 p-1 bg-eco-50 rounded-xl" role="radiogroup" aria-label="Type d'analyse">
+              {(
+                [
+                  ['classify', '🏷 Classification (1 objet)'],
+                  ['detect', '🎯 Détection YOLO (multi-objets)'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === id}
+                  disabled={id === 'detect' && !health?.detector_loaded}
+                  title={id === 'detect' && !health?.detector_loaded ? 'Détecteur non chargé' : undefined}
+                  onClick={() => switchMode(id)}
+                  className={`flex-1 py-2 rounded-lg text-sm font-medium transition disabled:opacity-40 ${
+                    mode === id ? 'bg-eco-600 text-white shadow' : 'text-eco-900 hover:bg-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <nav className="flex gap-1 p-1 bg-slate-100 rounded-xl" aria-label="Source de l'image">
               {TABS.map((t) => (
                 <button
@@ -214,13 +272,18 @@ export default function App() {
 
           {/* Résultats */}
           <section className="card p-5">
-            <ResultPanel result={result} previewUrl={previewUrl} explanation={explanation} loading={loading} error={error} />
+            {mode === 'detect' ? (
+              <DetectionView result={detection} previewUrl={previewUrl} loading={loading} error={error} />
+            ) : (
+              <ResultPanel result={result} previewUrl={previewUrl} explanation={explanation} loading={loading} error={error} />
+            )}
           </section>
         </main>
       )}
 
       <footer className="text-center text-xs text-slate-400 pb-6">
-        EcoTri · FastAPI + ONNX Runtime + React · Projet Deep Learning Avancé 2026–2027
+        EcoTri · FastAPI + ONNX Runtime + YOLO + React · DVC · MLflow · Prefect · Prometheus/Grafana · Evidently · Projet MLOps
+        2026–2027
       </footer>
     </>
   )

@@ -1,6 +1,6 @@
 {
   "uid": "ecotri-monitoring",
-  "title": "EcoTri — Monitoring du modèle en production",
+  "title": "EcoTri — Monitoring des modèles en production (classification + détection)",
   "tags": [
     "ecotri",
     "mlops",
@@ -51,7 +51,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job=\"ecotri-backend\"}",
+          "expr": "up{job=~\"ecotri-backend.*\",env=~\"$env\"}",
           "instant": true
         }
       ],
@@ -122,7 +122,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(ecotri_predictions_total[1m])) * 60",
+          "expr": "sum(rate(ecotri_predictions_total{env=~\"$env\"}[1m])) * 60",
           "instant": true
         }
       ],
@@ -175,7 +175,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum(rate(ecotri_inference_duration_seconds_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(ecotri_inference_duration_seconds_bucket{env=~\"$env\"}[5m])) by (le))",
           "instant": true
         }
       ],
@@ -235,7 +235,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(ecotri_low_confidence_total[5m])) / clamp_min(sum(rate(ecotri_predictions_total[5m])), 1e-9)",
+          "expr": "sum(rate(ecotri_low_confidence_total{env=~\"$env\"}[5m])) / clamp_min(sum(rate(ecotri_predictions_total{env=~\"$env\"}[5m])), 1e-9)",
           "instant": true
         }
       ],
@@ -295,7 +295,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(ecotri_http_requests_total{status=~\"5..\"}[5m])) or vector(0)",
+          "expr": "sum(increase(ecotri_http_requests_total{env=~\"$env\",status=~\"5..\"}[5m])) or vector(0)",
           "instant": true
         }
       ],
@@ -352,7 +352,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(ecotri_drift_detected) or vector(0)",
+          "expr": "max(ecotri_drift_detected{env=~\"$env\"}) or vector(0)",
           "instant": true
         }
       ],
@@ -423,7 +423,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(ecotri_http_requests_total[1m])) by (endpoint)",
+          "expr": "sum(rate(ecotri_http_requests_total{env=~\"$env\"}[1m])) by (endpoint)",
           "legendFormat": "{{endpoint}}"
         }
       ],
@@ -479,7 +479,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum(rate(ecotri_inference_duration_seconds_bucket[2m])) by (le))",
+          "expr": "histogram_quantile(0.5, sum(rate(ecotri_inference_duration_seconds_bucket{env=~\"$env\"}[2m])) by (le))",
           "legendFormat": "inférence p50"
         },
         {
@@ -488,7 +488,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum(rate(ecotri_inference_duration_seconds_bucket[2m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(ecotri_inference_duration_seconds_bucket{env=~\"$env\"}[2m])) by (le))",
           "legendFormat": "inférence p95"
         },
         {
@@ -497,7 +497,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum(rate(ecotri_http_request_duration_seconds_bucket{endpoint=\"/predict\"}[2m])) by (le))",
+          "expr": "histogram_quantile(0.95, sum(rate(ecotri_http_request_duration_seconds_bucket{env=~\"$env\",endpoint=\"/predict\"}[2m])) by (le))",
           "legendFormat": "HTTP /predict p95"
         }
       ],
@@ -566,7 +566,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(ecotri_predictions_total[1m])) by (predicted_class) * 60",
+          "expr": "sum(rate(ecotri_predictions_total{env=~\"$env\"}[1m])) by (predicted_class) * 60",
           "legendFormat": "{{predicted_class}}"
         }
       ],
@@ -625,7 +625,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(ecotri_predictions_total) by (predicted_class)",
+          "expr": "sum(ecotri_predictions_total{env=~\"$env\"}) by (predicted_class)",
           "legendFormat": "{{predicted_class}}",
           "instant": true
         }
@@ -671,7 +671,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum(rate(ecotri_prediction_confidence_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.5, sum(rate(ecotri_prediction_confidence_bucket{env=~\"$env\"}[5m])) by (le))",
           "legendFormat": "médiane"
         },
         {
@@ -680,7 +680,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.1, sum(rate(ecotri_prediction_confidence_bucket[5m])) by (le))",
+          "expr": "histogram_quantile(0.1, sum(rate(ecotri_prediction_confidence_bucket{env=~\"$env\"}[5m])) by (le))",
           "legendFormat": "10e percentile"
         }
       ],
@@ -751,7 +751,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "ecotri_drift_ks_statistic",
+          "expr": "ecotri_drift_ks_statistic{env=~\"$env\"}",
           "legendFormat": "{{feature}}"
         }
       ],
@@ -809,7 +809,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "ecotri_drift_p_value",
+          "expr": "ecotri_drift_p_value{env=~\"$env\"}",
           "legendFormat": "{{feature}}"
         }
       ],
@@ -872,7 +872,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "ecotri_input_feature_window_mean{feature=~\"brightness|contrast|saturation\"}",
+          "expr": "ecotri_input_feature_window_mean{env=~\"$env\",feature=~\"brightness|contrast|saturation\"}",
           "legendFormat": "{{feature}}"
         }
       ],
@@ -929,7 +929,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "ecotri_prediction_drift_tvd",
+          "expr": "ecotri_prediction_drift_tvd{env=~\"$env\"}",
           "legendFormat": "TVD"
         }
       ],
@@ -1059,12 +1059,179 @@
       "options": {
         "showHeader": true
       }
+    },
+    {
+      "type": "row",
+      "title": "Détection YOLO & cycle de vie du modèle",
+      "id": 20,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 45
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Objets détectés par classe (/min)",
+      "id": 21,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (label) (rate(ecotri_detections_total{env=~\"$env\"}[1m])) * 60",
+          "legendFormat": "{{label}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Latence détection YOLO (p50 / p95)",
+      "id": 22,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(ecotri_detection_duration_seconds_bucket{env=~\"$env\"}[2m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ecotri_detection_duration_seconds_bucket{env=~\"$env\"}[2m])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Objets par image (moyenne) & rechargements de modèle",
+      "id": 23,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 46
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(ecotri_detection_objects_per_image_sum{env=~\"$env\"}[5m])) / clamp_min(sum(rate(ecotri_detection_objects_per_image_count{env=~\"$env\"}[5m])), 1e-9)",
+          "legendFormat": "objets / image"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (status) (increase(ecotri_model_reloads_total{env=~\"$env\"}[1h]))",
+          "legendFormat": "rechargements {{status}} (1 h)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     }
   ],
   "annotations": {
     "list": []
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "env",
+        "label": "Environnement",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": {
+          "query": "label_values(ecotri_http_requests_total, env)",
+          "refId": "env"
+        },
+        "definition": "label_values(ecotri_http_requests_total, env)",
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2
+      }
+    ]
   }
 }

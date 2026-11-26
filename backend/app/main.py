@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
@@ -22,11 +23,15 @@ from backend.app.config import settings
 from src.utils.common import load_json
 from src.utils.image_stats import compute_image_stats
 from backend.app import metrics as prom
+from backend.app import model_loader
+from backend.app.detection import DetectionService
 from backend.app.drift import DriftDetector
 from backend.app.inference import InvalidImageError, ModelService, read_image
+from backend.app.logging_utils import PredictionLogger, setup_logging
 from backend.app.monitoring import PredictionMonitor
 from backend.app.schemas import (
     BenchmarkSummary,
+    DetectionResponse,
     DriftReport,
     ErrorResponse,
     ExplainResponse,
@@ -34,35 +39,56 @@ from backend.app.schemas import (
     ModelMetadata,
     MonitoringStats,
     PredictionResponse,
+    ReloadResponse,
 )
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+setup_logging(settings.log_level, settings.log_json)
 logger = logging.getLogger("ecotri.api")
 START_TIME = time.time()
 monitor = PredictionMonitor()
+pred_log = PredictionLogger(settings.prediction_log, settings.env)
+
+
+def load_models(app: FastAPI) -> None:
+    """Charge classifieur + détecteur (dossier local ou registre MLflow) et la référence de dérive.
+
+    Chaque modèle est optionnel : une absence dégrade l'API (/health "degraded", endpoint 503)
+    sans l'empêcher de démarrer.
+    """
+    cls_dir = None
+    try:
+        cls_dir = model_loader.classifier_dir(settings)
+        app.state.service = ModelService(cls_dir, settings.onnx_file, settings.checkpoint_file, settings.enable_gradcam)
+    except Exception as e:
+        logger.error("Classifieur non chargé : %s", e)
+        app.state.service = None
+    app.state.detector = None
+    if settings.enable_detection:
+        try:
+            app.state.detector = DetectionService(
+                model_loader.detector_dir(settings), settings.detection_conf, settings.detection_iou
+            )
+        except Exception as e:
+            logger.warning("Détecteur non chargé : %s", e)
+    ref = (cls_dir or settings.model_dir) / "reference_stats.json"
+    app.state.drift = DriftDetector.from_file(ref, window=settings.drift_window, alpha=settings.drift_alpha)
+    s, d = app.state.service, app.state.detector
+    prom.MODEL_INFO.info(
+        {
+            "env": settings.env,
+            "source": settings.model_source,
+            "version": s.version if s else "none",
+            "architecture": s.metadata.get("architecture", "?") if s else "none",
+            "file": s.model_file if s else "none",
+            "detector_version": d.version if d else "none",
+            "drift_reference": str(app.state.drift.has_reference),
+        }
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    try:
-        app.state.service = ModelService(
-            settings.model_dir, settings.onnx_file, settings.checkpoint_file, settings.enable_gradcam
-        )
-    except Exception as e:  # l'API démarre quand même -> /health "degraded", /predict 503
-        logger.error("Modèle non chargé : %s", e)
-        app.state.service = None
-    app.state.drift = DriftDetector.from_file(
-        settings.model_dir / "reference_stats.json", window=settings.drift_window, alpha=settings.drift_alpha
-    )
-    s = app.state.service
-    prom.MODEL_INFO.info(
-        {
-            "version": s.version if s else "none",
-            "architecture": s.metadata.get("architecture", "?") if s else "none",
-            "file": s.model_file if s else "none",
-            "drift_reference": str(app.state.drift.has_reference),
-        }
-    )
+    load_models(app)
     yield
 
 
@@ -70,31 +96,64 @@ app = FastAPI(
     title="EcoTri API — Tri intelligent des déchets",
     description=(
         "Classification de 12 catégories de déchets (CNN / ONNX Runtime INT8), explicabilité Grad-CAM, "
-        "benchmark multi-architectures et monitoring Prometheus avec détection de dérive."
+        "détection multi-objets YOLO, benchmark multi-architectures, logging structuré des prédictions "
+        "et monitoring Prometheus avec détection de dérive. Modèles servis depuis le MLflow Model Registry "
+        "(alias staging / production) ou depuis le dossier local versionné par DVC."
     ),
-    version="2.0.0",
+    version="3.0.0",
+    root_path=settings.root_path,
     lifespan=lifespan,
+    openapi_tags=[
+        {"name": "Inférence", "description": "Classification (12 classes) et explicabilité Grad-CAM"},
+        {"name": "Détection", "description": "Détection multi-objets YOLO (ONNX Runtime)"},
+        {"name": "Modèle", "description": "Métadonnées, benchmark"},
+        {"name": "Monitoring", "description": "Santé, statistiques, dérive, métriques Prometheus"},
+        {"name": "Admin", "description": "Rechargement des modèles après promotion / rollback"},
+    ],
 )
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Process-Time-Ms", "X-Inference-Time-Ms", "X-Predicted-Class", "X-Confidence", "X-Bin"],
+    expose_headers=[
+        "X-Process-Time-Ms",
+        "X-Inference-Time-Ms",
+        "X-Predicted-Class",
+        "X-Confidence",
+        "X-Bin",
+        "X-Request-ID",
+    ],
 )
 
 
 @app.middleware("http")
 async def timing_and_metrics(request: Request, call_next):
+    request.state.request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
     t0 = time.perf_counter()
     response = await call_next(request)
     elapsed = time.perf_counter() - t0
     response.headers["X-Process-Time-Ms"] = f"{elapsed * 1000:.2f}"
+    response.headers["X-Request-ID"] = request.state.request_id
     route = request.scope.get("route")
     endpoint = getattr(route, "path", "unmatched")  # gabarit de route -> cardinalité bornée
     if endpoint != "/metrics":
         prom.HTTP_REQUESTS.labels(request.method, endpoint, str(response.status_code)).inc()
         prom.HTTP_LATENCY.labels(request.method, endpoint).observe(elapsed)
+        if endpoint not in ("/health",):
+            logger.info(
+                "%s %s -> %s",
+                request.method,
+                endpoint,
+                response.status_code,
+                extra={
+                    "request_id": request.state.request_id,
+                    "endpoint": endpoint,
+                    "status": response.status_code,
+                    "duration_ms": round(elapsed * 1000, 2),
+                    "env": settings.env,
+                },
+            )
     return response
 
 
@@ -124,7 +183,7 @@ async def _load_upload(file: UploadFile):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Type non supporté : {file.content_type}. Image attendue.")
     data = await file.read()
     if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"Image > {settings.max_upload_mb} Mo.")
+        raise HTTPException(413, f"Image > {settings.max_upload_mb} Mo.")
     try:
         return await run_in_threadpool(read_image, data)
     except InvalidImageError as e:
@@ -135,11 +194,16 @@ async def _load_upload(file: UploadFile):
 @app.get("/health", response_model=HealthResponse, tags=["Monitoring"])
 async def health(request: Request) -> HealthResponse:
     s: Optional[ModelService] = getattr(request.app.state, "service", None)
+    d: Optional[DetectionService] = getattr(request.app.state, "detector", None)
     return HealthResponse(
         status="ok" if s else "degraded",
+        env=settings.env,
+        model_source=settings.model_source,
         model_loaded=s is not None,
         model_version=s.version if s else None,
         model_file=s.model_file if s else None,
+        detector_loaded=d is not None,
+        detector_version=d.version if d else None,
         gpu_available=s.gpu_available if s else False,
         gradcam_available=s.gradcam_available if s else False,
         uptime_s=round(time.time() - START_TIME, 1),
@@ -169,17 +233,31 @@ async def predict(
     request: Request, service: ServiceDep, file: UploadFile = File(..., description="Image (jpg/png/webp)")
 ):
     img = await _load_upload(file)
+    rid = request.state.request_id
     try:
         result = await run_in_threadpool(service.predict, img, settings.top_k)
         features = await run_in_threadpool(compute_image_stats, img)
     except Exception as e:
         monitor.record_error()
         prom.PREDICTION_ERRORS.inc()
-        logger.exception("Erreur d'inférence")
+        logger.exception("Erreur d'inférence", extra={"request_id": rid})
+        pred_log.log("error", request_id=rid, endpoint="/predict", error=type(e).__name__, filename=file.filename)
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Erreur interne d'inférence.") from e
     label, conf = result["predicted_class"], result["confidence"]
     monitor.record(label, conf, result["inference_time_ms"])
     get_drift(request).update(features, conf, label)
+    pred_log.log(
+        "prediction",
+        request_id=rid,
+        endpoint="/predict",
+        model_version=result["model_version"],
+        predicted_class=label,
+        confidence=round(conf, 5),
+        top_k=[{"label": t["label"], "p": round(t["probability"], 4)} for t in result["top_k"][:3]],
+        latency_ms=result["inference_time_ms"],
+        features={k: round(v, 5) for k, v in features.items()},
+        image_size=list(img.size),
+    )
     prom.PREDICTIONS.labels(label).inc()
     prom.INFERENCE_LATENCY.observe(result["inference_time_ms"] / 1000)
     prom.CONFIDENCE.observe(conf)
@@ -221,6 +299,76 @@ async def predict_explain(service: ServiceDep, file: UploadFile = File(...)) -> 
     except RuntimeError as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(e)) from e
     return ExplainResponse(**result)
+
+
+def get_detector(request: Request) -> DetectionService:
+    det = getattr(request.app.state, "detector", None)
+    if det is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Détecteur YOLO non chargé.")
+    return det
+
+
+DetectorDep = Annotated[DetectionService, Depends(get_detector)]
+
+
+@app.post("/detect", response_model=DetectionResponse, responses=ERRORS, tags=["Détection"])
+async def detect(
+    request: Request,
+    detector: DetectorDep,
+    file: UploadFile = File(..., description="Image (jpg/png/webp) pouvant contenir plusieurs déchets"),
+    conf: Optional[float] = Query(None, ge=0.01, le=0.99, description="Seuil de confiance (défaut du modèle)"),
+) -> DetectionResponse:
+    """Détecte et localise chaque déchet de l'image (YOLO) et indique son bac de tri."""
+    img = await _load_upload(file)
+    rid = request.state.request_id
+    try:
+        result = await run_in_threadpool(detector.detect, img, conf)
+    except Exception as e:
+        prom.PREDICTION_ERRORS.inc()
+        logger.exception("Erreur de détection", extra={"request_id": rid})
+        pred_log.log("error", request_id=rid, endpoint="/detect", error=type(e).__name__, filename=file.filename)
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Erreur interne de détection.") from e
+    prom.DETECTION_LATENCY.observe(result["inference_time_ms"] / 1000)
+    prom.OBJECTS_PER_IMAGE.observe(result["count"])
+    for d in result["detections"]:
+        prom.DETECTIONS.labels(d["label"]).inc()
+    pred_log.log(
+        "prediction",
+        request_id=rid,
+        endpoint="/detect",
+        model_version=result["model_version"],
+        count=result["count"],
+        detections=[{"label": d["label"], "confidence": d["confidence"]} for d in result["detections"]],
+        latency_ms=result["inference_time_ms"],
+        image_size=[result["image_width"], result["image_height"]],
+    )
+    return DetectionResponse(filename=file.filename, **result)
+
+
+@app.post(
+    "/admin/reload",
+    response_model=ReloadResponse,
+    responses={401: {"model": ErrorResponse, "description": "Jeton invalide"}},
+    tags=["Admin"],
+)
+async def admin_reload(request: Request, x_admin_token: Optional[str] = Header(None)) -> ReloadResponse:
+    """Recharge les modèles (nouvel alias du registre après promotion ou rollback). Protégé par X-Admin-Token."""
+    if not settings.admin_token or x_admin_token != settings.admin_token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Jeton d'administration invalide.")
+    try:
+        await run_in_threadpool(load_models, request.app)
+        prom.MODEL_RELOADS.labels("success").inc()
+    except Exception as e:
+        prom.MODEL_RELOADS.labels("error").inc()
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Rechargement impossible : {e}") from e
+    s, d = request.app.state.service, request.app.state.detector
+    logger.info("Modèles rechargés : classifieur=%s détecteur=%s", s and s.version, d and d.version)
+    return ReloadResponse(
+        classifier_version=s.version if s else None,
+        detector_version=d.version if d else None,
+        model_source=settings.model_source,
+        alias=settings.model_alias if settings.model_source == "mlflow" else None,
+    )
 
 
 @app.get("/monitoring/stats", response_model=MonitoringStats, tags=["Monitoring"])

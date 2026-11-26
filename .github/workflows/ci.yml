@@ -1,0 +1,173 @@
+name: CI
+
+# Intégration continue à CHAQUE push et pull request :
+# lint -> tests unitaires -> tests d'intégration -> tests ML (PyTorch) -> frontend -> configs -> build Docker
+# + test de fumée du pipeline complet (DVC + MLflow + YOLO + API + Evidently) sur données synthétiques.
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+  pull_request:
+  workflow_call:        # réutilisé par cd.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.11"
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  lint:
+    name: Lint (flake8, black)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - run: pip install "flake8>=7.0" "black>=24.4"
+      - run: flake8 src backend scripts tests
+      - run: black --check src backend scripts tests
+
+  unit-tests:
+    name: Tests unitaires (données, features, modèle, monitoring)
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - run: pip install -r requirements-test.txt
+      - run: pytest tests/unit -v --junitxml=unit.xml --cov=src --cov-report=xml:coverage-unit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: unit-tests, path: "unit.xml\ncoverage-unit.xml" }
+
+  integration-tests:
+    name: Tests d'intégration API (endpoints, payload, latence, registre)
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - run: pip install -r requirements-test.txt
+      - run: pytest tests/integration -v --junitxml=integration.xml --cov=backend --cov-report=term --cov-report=xml:coverage-integration.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: integration-tests, path: "integration.xml\ncoverage-integration.xml" }
+
+  ml-tests:
+    name: Tests ML (PyTorch CPU, timm)
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-test.txt "timm>=1.0"
+      - run: pytest tests/unit/test_model.py -v
+
+  frontend:
+    name: Frontend (eslint, prettier, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run build
+
+  config-validation:
+    name: Configs (DVC, Prometheus, Alertmanager, Compose, Grafana)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - name: Pipeline DVC valide (DAG)
+        run: pip install "dvc>=3.50" && dvc dag
+      - name: promtool (règles + config)
+        run: |
+          docker run --rm -v "$PWD/monitoring/prometheus:/cfg" --entrypoint promtool prom/prometheus:v3.5.0 check rules /cfg/alerts.yml
+          for f in prometheus.yml prometheus.server.yml; do
+            sed 's|/etc/prometheus/alerts.yml|/cfg/alerts.yml|' monitoring/prometheus/$f > /tmp/$f
+            docker run --rm -v "$PWD/monitoring/prometheus:/cfg" -v /tmp/$f:/tmp/p.yml --entrypoint promtool prom/prometheus:v3.5.0 check config --syntax-only /tmp/p.yml
+          done
+      - name: amtool (Alertmanager)
+        run: docker run --rm -v "$PWD/monitoring/alertmanager:/cfg" --entrypoint amtool prom/alertmanager:v0.28.1 check-config /cfg/alertmanager.yml
+      - name: Dashboard Grafana = JSON valide
+        run: python -m json.tool monitoring/grafana/dashboards/ecotri.json > /dev/null
+      - name: docker compose config (dev + serveur)
+        run: |
+          docker compose config -q
+          docker compose --profile mlops --profile registry config -q
+          cp deploy/.env.example deploy/.env
+          docker compose -f deploy/docker-compose.server.yml --env-file deploy/.env config -q
+
+  docker-build:
+    name: Build images Docker (${{ matrix.name }})
+    needs: [unit-tests, integration-tests]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: backend, context: ., file: backend/Dockerfile }
+          - { name: frontend, context: frontend, file: frontend/Dockerfile }
+          - { name: mlflow, context: ., file: docker/mlflow.Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          tags: ecotri-${{ matrix.name }}:ci
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  pipeline-smoke:
+    name: Test de fumée du pipeline MLOps complet
+    needs: [unit-tests, integration-tests]
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - name: dvc repro + MLflow + YOLO + API + Evidently (données synthétiques)
+        run: SMOKE_DIR=/tmp/ecotri-smoke bash scripts/smoke_pipeline.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-reports
+          path: |
+            /tmp/ecotri-smoke/reports
+            /tmp/ecotri-smoke/dvc.lock

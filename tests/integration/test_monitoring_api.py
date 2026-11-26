@@ -11,7 +11,7 @@ from PIL import Image, ImageEnhance
 
 from backend.app.drift import DriftDetector
 from backend.app.main import app, get_service
-from backend.tests.test_api import FakeService
+from tests.integration.test_api import FakeService
 from src.utils.image_stats import FEATURES, compute_image_stats, ks_2samp
 
 RNG = np.random.default_rng(0)

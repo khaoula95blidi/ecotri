@@ -1,7 +1,5 @@
-# Données & poids : versionnés par DVC, jamais par Git
-/data/raw/*
-!/data/raw/*.dvc
-!/data/raw/.gitignore
+# Données & poids : versionnés par DVC, jamais par Git.
+# data/raw/.gitignore est géré par `dvc add` (ne PAS ignorer data/raw/* ici : DVC ne verrait plus les .dvc)
 /data/processed
 /models/*
 !/models/.gitkeep
@@ -30,3 +28,21 @@ report/*.log
 report/*.out
 report/*.toc
 deploy/.env
+/data/processed_detection
+# Runtime / MLOps
+/logs/
+/runs/
+/.model_cache/
+/data/incoming/
+/models/detection/*
+!/models/detection/metadata.json
+/reports/monitoring/drift_report.html
+yolo*.pt
+.env
+
+.venv/
+*.zip
+
+/ecotri-dvc-storage/
+.venv/
+*.zip

@@ -2,7 +2,7 @@ groups:
   - name: ecotri-model
     rules:
       - alert: BackendDown
-        expr: up{job="ecotri-backend"} == 0
+        expr: up{job=~"ecotri-backend.*"} == 0
         for: 30s
         labels: { severity: critical }
         annotations:
@@ -10,7 +10,7 @@ groups:
           description: "Prometheus ne peut plus scraper /metrics depuis 30 s."
 
       - alert: HighInferenceLatencyP95
-        expr: histogram_quantile(0.95, sum(rate(ecotri_inference_duration_seconds_bucket[2m])) by (le)) > 0.2
+        expr: histogram_quantile(0.95, sum by (le, env) (rate(ecotri_inference_duration_seconds_bucket[2m]))) > 0.2
         for: 1m
         labels: { severity: warning }
         annotations:
@@ -18,7 +18,7 @@ groups:
           description: "p95 = {{ $value | humanizeDuration }} sur 2 minutes."
 
       - alert: InputDataDrift
-        expr: max by (feature) (ecotri_drift_detected{feature!="confidence"}) == 1
+        expr: max by (feature, env) (ecotri_drift_detected{feature!="confidence"}) == 1
         for: 30s
         labels: { severity: warning }
         annotations:
@@ -42,9 +42,25 @@ groups:
           description: "TVD = {{ $value | printf \"%.2f\" }} (> 0.3)."
 
       - alert: HighLowConfidenceRate
-        expr: rate(ecotri_low_confidence_total[5m]) / clamp_min(sum(rate(ecotri_predictions_total[5m])), 1e-9) > 0.3
+        expr: sum by (env) (rate(ecotri_low_confidence_total[5m])) / clamp_min(sum by (env) (rate(ecotri_predictions_total[5m])), 1e-9) > 0.3
         for: 2m
         labels: { severity: warning }
         annotations:
           summary: "Plus de 30 % de prédictions avec confiance < 0.5"
           description: "Taux = {{ $value | humanizePercentage }}."
+
+      - alert: HighErrorRate
+        expr: sum by (env) (rate(ecotri_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum by (env) (rate(ecotri_http_requests_total[5m])), 1e-9) > 0.05
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Plus de 5 % d'erreurs 5xx sur l'API ({{ $labels.env }})"
+          description: "Taux d'erreur = {{ $value | humanizePercentage }}. Envisager un rollback (deploy/rollback.sh)."
+
+      - alert: HighDetectionLatencyP95
+        expr: histogram_quantile(0.95, sum by (le, env) (rate(ecotri_detection_duration_seconds_bucket[2m]))) > 0.5
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Latence de détection YOLO p95 > 500 ms"
+          description: "p95 = {{ $value | humanizeDuration }}."

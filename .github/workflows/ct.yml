@@ -1,0 +1,127 @@
+name: CT - Continuous Training
+
+# Réentraînement automatique déclenché par :
+#   - de nouvelles données ou de nouveaux paramètres poussés sur main (data/*.dvc, params.yaml, dvc.yaml, src/) ;
+#   - une dérive détectée en production (Alertmanager -> webhook CT -> repository_dispatch "retrain") ;
+#   - la planification hebdomadaire ; - un lancement manuel.
+# Deux modes :
+#   1. vars.PREFECT_API_URL défini -> on déclenche le flow Prefect `continuous-training/ct-on-demand`
+#      sur le serveur (là où sont les données, le GPU éventuel et MLflow) ;
+#   2. sinon -> entraînement directement sur le runner (vars.CT_RUNNER, ex. "self-hosted" avec GPU),
+#      puis Pull Request automatique avec dvc.lock + métriques + décision du quality gate.
+on:
+  push:
+    branches: [main]
+    paths: ["data/**.dvc", "params.yaml", "dvc.yaml", "src/data/**", "src/models/**", "configs/detection_classes.yaml"]
+  repository_dispatch:
+    types: [retrain]
+  schedule:
+    - cron: "0 3 * * 0"     # dimanche 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Modèle à réentraîner"
+        type: choice
+        options: [classifier, detector, all]
+        default: classifier
+      auto_promote:
+        description: "Promouvoir en production si le quality gate passe"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: continuous-training
+  cancel-in-progress: false
+
+env:
+  MODEL: ${{ inputs.model || 'classifier' }}
+  REASON: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.reason || github.event_name }}
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  trigger-prefect:
+    name: Déclencher le flow Prefect (serveur)
+    if: ${{ vars.PREFECT_API_URL != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install "prefect>=3.0"
+      - name: prefect deployment run continuous-training/ct-on-demand
+        env:
+          PREFECT_API_URL: ${{ vars.PREFECT_API_URL }}
+          PREFECT_API_AUTH_STRING: ${{ secrets.PREFECT_API_AUTH_STRING }}   # "user:motdepasse" (auth basique Caddy)
+        run: |
+          prefect deployment run 'continuous-training/ct-on-demand' \
+            --param reason="github:${REASON}" --param model="${MODEL}" \
+            --param auto_promote=${{ inputs.auto_promote || false }}
+
+  train-on-runner:
+    name: Réentraînement sur le runner
+    if: ${{ vars.PREFECT_API_URL == '' }}
+    runs-on: ${{ vars.CT_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.DVC_S3_ACCESS_KEY }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.DVC_S3_SECRET_KEY }}
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+      MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+      DVC_S3_ENDPOINT: ${{ secrets.DVC_S3_ENDPOINT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip, cache-dependency-path: requirements.txt }
+      - run: pip install torch torchvision --index-url ${{ vars.TORCH_INDEX || 'https://download.pytorch.org/whl/cpu' }}
+      - run: pip install -r requirements.txt
+      - name: Remote DVC (MinIO exposé en HTTPS)
+        if: ${{ env.DVC_S3_ENDPOINT != '' }}
+        run: dvc remote modify --local minio endpointurl "$DVC_S3_ENDPOINT"
+      - run: dvc pull || echo "dvc pull partiel, les étapes manquantes seront recalculées"
+      - name: dvc repro
+        run: |
+          case "$MODEL" in
+            classifier) dvc repro cross_validate evaluate ;;
+            detector)   dvc repro evaluate_det ;;
+            all)        dvc repro cross_validate evaluate evaluate_det ;;
+          esac
+      - name: Promotion en production (si demandé et gate passé)
+        if: ${{ inputs.auto_promote }}
+        run: |
+          for m in classifier detector; do
+            f=$([ $m = classifier ] && echo reports/gate.json || echo reports/detection/gate.json)
+            [ -f "$f" ] || continue
+            if python -c "import json,sys; g=json.load(open('$f')); sys.exit(0 if g['passed'] and g['registered_version'] else 1)"; then
+              python -m src.models.registry promote --model $m --from-alias staging --alias production
+            fi
+          done
+      - run: dvc push
+      - name: Résumé du quality gate
+        run: |
+          {
+            echo "## Continuous Training (${REASON})"
+            for f in reports/gate.json reports/detection/gate.json; do [ -f $f ] && { echo "### $f"; echo '```json'; cat $f; echo '```'; }; done
+            echo "### Métriques"; dvc metrics show --md || true
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: ct-reports, path: reports }
+      - name: Pull Request (dvc.lock + métriques)
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: ct/retrain-${{ github.run_id }}
+          title: "CT : réentraînement automatique (${{ env.REASON }})"
+          commit-message: "train: réentraînement automatique (${{ env.REASON }})"
+          body: |
+            Réentraînement déclenché par **${{ env.REASON }}** (modèle : `${{ env.MODEL }}`).
+            Les artefacts sont dans le remote DVC et la nouvelle version est dans le MLflow Model Registry
+            (alias `staging` si le quality gate passe). Voir le résumé du job pour la décision du gate.
+          add-paths: |
+            dvc.lock
+            reports/*.json
+            reports/detection/*.json
+            models/metadata.json
+            models/reference_stats.json

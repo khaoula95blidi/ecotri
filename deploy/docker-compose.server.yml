@@ -1,0 +1,219 @@
+# Déploiement SERVEUR (VM cloud ou machine locale) : environnements STAGING et PROD côte à côte,
+# plateforme MLOps (MinIO, PostgreSQL, MLflow, Prefect, webhook CT), monitoring et reverse proxy HTTPS.
+#
+#   cd ~/ecotri && docker compose -f deploy/docker-compose.server.yml --env-file deploy/.env up -d
+#
+#   https://<DOMAIN>              application PROD          https://<DOMAIN>/grafana   Grafana
+#   https://staging.<DOMAIN>      application STAGING
+#   https://mlflow.<DOMAIN>       MLflow (auth basique)     https://prefect.<DOMAIN>   Prefect (auth basique)
+#   https://s3.<DOMAIN>           MinIO API (remote DVC depuis Colab / CI)
+#
+# Les images applicatives viennent du registre (GHCR) avec un tag par environnement (TAG_STAGING,
+# TAG_PROD) : le CD met à jour staging, teste, puis prod. Les modèles viennent du MLflow Model
+# Registry (alias staging / production) : aucune image ne contient de poids.
+name: ecotri
+
+x-backend: &backend
+  restart: unless-stopped
+  expose: ["8000"]
+  volumes:
+    - ../logs:/app/logs
+  deploy:
+    resources:
+      limits:
+        memory: 2g
+  depends_on:
+    - mlflow
+
+x-mlops-env: &mlops-env
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?définir MINIO_ROOT_USER}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?définir MINIO_ROOT_PASSWORD}
+  ECOTRI_DVC_REMOTE: minio-docker
+  PREFECT_API_URL: http://prefect-server:4200/api
+  ECOTRI_STAGING_API: http://backend-staging:8000
+  ECOTRI_PROD_API: http://backend-prod:8000
+  ECOTRI_ADMIN_TOKEN: ${ADMIN_TOKEN:?définir ADMIN_TOKEN}
+  ECOTRI_PREDICTION_LOG: /workspace/logs/prod/predictions.jsonl
+  PROMETHEUS_URL: http://prometheus:9090
+  NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?définir DOMAIN dans deploy/.env}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-admin}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?définir BASIC_AUTH_HASH (caddy hash-password)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [frontend-prod, frontend-staging, grafana]
+
+  # ------------------------------------------------------------ STAGING
+  backend-staging:
+    <<: *backend
+    image: ${REGISTRY:?définir REGISTRY}/ecotri-backend:${TAG_STAGING:-latest}
+    env_file: ../configs/environments/staging.env
+    environment:
+      ECOTRI_ADMIN_TOKEN: ${ADMIN_TOKEN}
+      ECOTRI_PREDICTION_LOG: /app/logs/staging/predictions.jsonl
+      ECOTRI_CORS_ORIGINS: '["https://staging.${DOMAIN}"]'
+
+  frontend-staging:
+    image: ${REGISTRY}/ecotri-frontend:${TAG_STAGING:-latest}
+    restart: unless-stopped
+    expose: ["80"]
+    environment:
+      BACKEND_URL: http://backend-staging:8000
+    depends_on: [backend-staging]
+
+  # ------------------------------------------------------------ PROD
+  backend-prod:
+    <<: *backend
+    image: ${REGISTRY}/ecotri-backend:${TAG_PROD:-latest}
+    env_file: ../configs/environments/prod.env
+    environment:
+      ECOTRI_ADMIN_TOKEN: ${ADMIN_TOKEN}
+      ECOTRI_PREDICTION_LOG: /app/logs/prod/predictions.jsonl
+      ECOTRI_CORS_ORIGINS: '["https://${DOMAIN}"]'
+
+  frontend-prod:
+    image: ${REGISTRY}/ecotri-frontend:${TAG_PROD:-latest}
+    restart: unless-stopped
+    expose: ["80"]
+    environment:
+      BACKEND_URL: http://backend-prod:8000
+    depends_on: [backend-prod]
+
+  # ------------------------------------------------------------ plateforme MLOps
+  minio:
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: [minio-data:/data]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      minio: { condition: service_healthy }
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
+             mc mb --ignore-existing local/dvc-store local/mlflow && mc version enable local/dvc-store"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD}
+      POSTGRES_DB: mlflow
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 5s
+      retries: 10
+
+  mlflow:
+    image: ${REGISTRY}/ecotri-mlflow:${TAG_PLATFORM:-latest}
+    restart: unless-stopped
+    expose: ["5000"]
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql://mlflow:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+      MLFLOW_ARTIFACTS_DESTINATION: s3://mlflow
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      MLFLOW_ALLOWED_HOSTS: "mlflow,mlflow:5000,localhost,localhost:5000,mlflow.${DOMAIN}"
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+
+  prefect-server:
+    image: prefecthq/prefect:3-python3.11
+    restart: unless-stopped
+    command: ["prefect", "server", "start", "--host", "0.0.0.0"]
+    expose: ["4200"]
+    environment:
+      PREFECT_UI_API_URL: https://prefect.${DOMAIN}/api
+    volumes: [prefect-data:/root/.prefect]
+
+  prefect-worker:
+    image: ${REGISTRY}/ecotri-train:${TAG_PLATFORM:-latest}
+    restart: unless-stopped
+    command: ["python", "-m", "src.pipelines.serve"]
+    working_dir: /workspace
+    environment: *mlops-env
+    volumes: ["..:/workspace"]
+    depends_on: [prefect-server, mlflow]
+
+  ct-webhook:
+    image: ${REGISTRY}/ecotri-train:${TAG_PLATFORM:-latest}
+    restart: unless-stopped
+    command: ["uvicorn", "src.pipelines.webhook:app", "--host", "0.0.0.0", "--port", "8090"]
+    working_dir: /workspace
+    expose: ["8090"]
+    environment:
+      <<: *mlops-env
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
+      GITHUB_TOKEN: ${GITHUB_DISPATCH_TOKEN:-}
+    volumes: ["..:/workspace"]
+    depends_on: [prefect-worker]
+
+  # ------------------------------------------------------------ monitoring
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ../monitoring/prometheus/prometheus.server.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ../monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?définir GRAFANA_PASSWORD}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SERVER_ROOT_URL: https://${DOMAIN}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ecotri.json
+    volumes:
+      - ../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  caddy-data:
+  caddy-config:
+  minio-data:
+  postgres-data:
+  prefect-data:
+  prometheus-data:
+  grafana-data:

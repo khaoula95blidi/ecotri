@@ -1,6 +1,8 @@
 import type {
   AnalysisResult,
   BenchmarkSummary,
+  DetectionResponse,
+  DetectionResult,
   ExplainResponse,
   HealthResponse,
   ModelMetadata,
@@ -65,6 +67,22 @@ export const api = {
         clientMs: performance.now() - t0,
         serverTotalMs: total ? Number(total) : null,
         inferenceMs: prediction.inference_time_ms,
+      },
+    }
+  },
+
+  /** Détection multi-objets YOLO : boîtes, classes, bacs (seuil bas, filtré côté client). */
+  async detect(file: Blob, filename = 'image.jpg', conf = 0.1): Promise<DetectionResult> {
+    const t0 = performance.now()
+    const res = await request(`/detect?conf=${conf}`, { method: 'POST', body: form(file, filename) })
+    const detection: DetectionResponse = await res.json()
+    const total = res.headers.get('X-Process-Time-Ms')
+    return {
+      detection,
+      latency: {
+        clientMs: performance.now() - t0,
+        serverTotalMs: total ? Number(total) : null,
+        inferenceMs: detection.inference_time_ms,
       },
     }
   },
