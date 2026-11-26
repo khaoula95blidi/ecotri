@@ -1,13 +1,15 @@
 """Évaluation sur le test set + export ONNX + quantification INT8 + registre MLflow.
 
 Usage :
-    python -m src.models.evaluate              # évalue models/best.pt, exporte, enregistre (alias "staging")
-    python -m src.models.evaluate --promote    # + alias "production" dans le Model Registry
+    python -m src.models.evaluate                 # évalue, exporte, enregistre ; alias "staging" si le gate passe
+    python -m src.models.evaluate --auto-promote  # + alias "production" si le gate passe (Continuous Training)
+    python -m src.models.evaluate --promote       # + alias "production" forcé
 
 Sorties :
     models/model.onnx, models/model_int8.onnx, models/metadata.json
     reports/metrics.json, reports/confusion_matrix.png, reports/classification_report.csv,
-    reports/gradcam_examples.png
+    reports/gradcam_examples.png, reports/gate.json
+    MLflow : métriques + artefacts d'évaluation + bundle de service "serving/" + version du Model Registry
 """
 
 from __future__ import annotations
@@ -47,6 +49,13 @@ from sklearn.metrics import (  # noqa: E402
 
 from src.data.dataset import build_dataloaders  # noqa: E402
 from src.models.architecture import build_model, count_params  # noqa: E402
+from src.models.registry import (  # noqa: E402
+    SERVING_ARTIFACTS,
+    metrics_for_alias,
+    promote,
+    quality_gate,
+    tracking_uri,
+)
 from src.utils.common import (  # noqa: E402
     BIN_MAPPING,
     IMAGENET_MEAN,
@@ -230,7 +239,8 @@ def log_onnx_to_registry(path, registered_name: str):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--params", default=str(ROOT / "params.yaml"))
-    ap.add_argument("--promote", action="store_true", help="alias 'production' dans le registre")
+    ap.add_argument("--promote", action="store_true", help="alias 'production' dans le registre (forcé)")
+    ap.add_argument("--auto-promote", action="store_true", help="alias 'production' si le quality gate passe (CT)")
     ap.add_argument("--max-batches", type=int, default=0)
     ap.add_argument("--ort-limit", type=int, default=0, help="nb max d'images pour l'éval ONNX")
     ap.add_argument("--no-registry", action="store_true")
@@ -283,29 +293,53 @@ def main() -> None:
     mlflow_params = {"quantization": quant_method}
     print({k: round(v, 4) for k, v in metrics.items()})
 
-    # 3) MLflow : on reprend le run d'entraînement
-    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", f"sqlite:///{ROOT / 'mlflow.db'}"))
+    # 3) Référence pour la détection de dérive (lue par l'API au démarrage)
+    save_json(reference_stats(processed, model, loaders), MODELS_DIR / "reference_stats.json")
+
+    # 4) Quality gate vs modèle "production" du registre
+    gate_cfg = params["quality_gate"]["classifier"]
+    prod_metrics = None if args.no_registry else safe_production_metrics(mp["registered_model"])
+    gate = quality_gate(metrics, prod_metrics, gate_cfg, latency_key="onnx_int8_latency_ms")
+    print(f"[gate] {'OK' if gate.passed else 'REFUSÉ'} : {gate.reasons}")
+
+    # 5) MLflow : on reprend le run d'entraînement, on enregistre le modèle et son bundle de service
+    mlflow.set_tracking_uri(tracking_uri())
     mlflow.set_experiment(mp["experiment"])
     version = None
     with mlflow.start_run(run_id=ckpt.get("mlflow_run_id")):
         mlflow.log_metrics(metrics)
         mlflow.log_params(mlflow_params)
+        mlflow.set_tag("quality_gate", "passed" if gate.passed else "failed")
         for f in ["metrics.json", "confusion_matrix.png", "classification_report.csv", "gradcam_examples.png"]:
             mlflow.log_artifact(str(REPORTS_DIR / f), "evaluation")
         if not args.no_registry:
             version = log_onnx_to_registry(fp32, mp["registered_model"])
+        write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_method, version)
+        # bundle de service : tout ce dont l'API a besoin pour servir CETTE version
+        for f in ["model_int8.onnx", "model.onnx", "metadata.json", "reference_stats.json", "best.pt"]:
+            mlflow.log_artifact(str(MODELS_DIR / f), SERVING_ARTIFACTS["classifier"])
+
     if version is not None:
+        name = mp["registered_model"]
         client = mlflow.MlflowClient()
-        client.set_registered_model_alias(mp["registered_model"], "staging", version)
-        if args.promote:
-            client.set_registered_model_alias(mp["registered_model"], "production", version)
-        print(f"Modèle enregistré : {mp['registered_model']} v{version} "
-              f"(alias: staging{', production' if args.promote else ''})")
+        client.set_model_version_tag(name, version, "quality_gate", "passed" if gate.passed else "failed")
+        if gate.passed or args.promote:
+            promote(name, version, "staging")
+        if args.promote or (args.auto_promote and gate.passed):
+            promote(name, version, "production")
+    save_json({**gate.as_dict(), "registered_version": version, "model": "classifier"}, REPORTS_DIR / "gate.json")
 
-    # 4) Référence pour la détection de dérive (lue par l'API au démarrage)
-    save_json(reference_stats(processed, model, loaders), MODELS_DIR / "reference_stats.json")
 
-    # 5) Métadonnées lues par l'API (/model/metadata)
+def safe_production_metrics(name: str) -> dict | None:
+    try:
+        return metrics_for_alias(name, "production")
+    except Exception as e:  # registre injoignable : le gate n'utilise que les seuils absolus
+        print(f"[gate] registre indisponible ({e}) : comparaison à la production ignorée")
+        return None
+
+
+def write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_method, version) -> None:
+    """Métadonnées lues par l'API (/model/metadata)."""
     save_json(
         {
             "name": "EcoTri waste classifier",
@@ -316,7 +350,7 @@ def main() -> None:
             "img_size": img_size,
             "mean": IMAGENET_MEAN,
             "std": IMAGENET_STD,
-            "version": str(version or ckpt.get("mlflow_run_id", "local"))[:12],
+            "version": str(version or str(ckpt.get("mlflow_run_id", "local"))[:12]),
             "mlflow_run_id": ckpt.get("mlflow_run_id"),
             "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "metrics": {k: round(v, 4) for k, v in metrics.items()},

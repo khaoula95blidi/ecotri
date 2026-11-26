@@ -42,6 +42,20 @@ PREDICTION_TVD = Gauge(
 )
 DRIFT_WINDOW = Gauge("ecotri_drift_window_size", "Nb de requêtes dans la fenêtre de dérive", registry=REGISTRY)
 MODEL_INFO = Info("ecotri_model", "Modèle servi", registry=REGISTRY)
+DETECTIONS = Counter("ecotri_detections_total", "Objets détectés par classe (YOLO)", ["label"], registry=REGISTRY)
+DETECTION_LATENCY = Histogram(
+    "ecotri_detection_duration_seconds",
+    "Durée d'inférence du détecteur YOLO (ONNX Runtime)",
+    buckets=(0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 1, 2),
+    registry=REGISTRY,
+)
+OBJECTS_PER_IMAGE = Histogram(
+    "ecotri_detection_objects_per_image",
+    "Nombre d'objets détectés par image",
+    buckets=(0, 1, 2, 3, 5, 8, 13, 20, 50),
+    registry=REGISTRY,
+)
+MODEL_RELOADS = Counter("ecotri_model_reloads_total", "Rechargements de modèle", ["status"], registry=REGISTRY)
 
 
 def export_drift(report: dict) -> None:

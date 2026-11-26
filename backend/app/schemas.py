@@ -27,12 +27,42 @@ class PredictionResponse(StrictModel):
 
 class HealthResponse(StrictModel):
     status: str = Field(..., examples=["ok", "degraded"])
+    env: str = Field("dev", description="dev | staging | prod")
+    model_source: str = Field("local", description="local (dvc pull) ou mlflow (Model Registry)")
     model_loaded: bool
     model_version: str | None
     model_file: str | None
+    detector_loaded: bool = False
+    detector_version: str | None = None
     gpu_available: bool
     gradcam_available: bool
     uptime_s: float
+
+
+class DetectionBox(StrictModel):
+    label: str = Field(..., examples=["plastic"])
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    bin: str = Field(..., description="Bac de tri recommandé")
+    box: list[float] = Field(..., min_length=4, max_length=4, description="[x0, y0, x1, y1] en pixels")
+    box_normalized: list[float] = Field(..., min_length=4, max_length=4, description="[x0, y0, x1, y1] dans [0,1]")
+
+
+class DetectionResponse(StrictModel):
+    filename: str | None
+    image_width: int
+    image_height: int
+    count: int = Field(..., description="Nombre d'objets détectés")
+    detections: list[DetectionBox]
+    bins_summary: dict[str, int] = Field(..., description="Nombre d'objets par bac de tri")
+    inference_time_ms: float
+    model_version: str
+
+
+class ReloadResponse(StrictModel):
+    classifier_version: str | None
+    detector_version: str | None
+    model_source: str
+    alias: str | None
 
 
 class ModelMetadata(StrictModel):

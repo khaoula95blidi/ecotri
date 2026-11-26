@@ -6,7 +6,7 @@ Usage :
     dvc exp run -S train.model=mobilenetv3_large_100             # même chose via DVC
 
 Variables d'environnement :
-    MLFLOW_TRACKING_URI  (défaut : sqlite:///mlflow.db ; DagsHub conseillé sur Colab)
+    MLFLOW_TRACKING_URI  (défaut : sqlite:///mlflow.db ; serveur MLflow auto-hébergé : http://localhost:5000)
 """
 
 from __future__ import annotations

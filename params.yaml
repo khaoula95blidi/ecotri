@@ -28,6 +28,18 @@ train:
 mlflow:
   experiment: ecotri-waste-classification
   registered_model: ecotri-classifier
+  detection_experiment: ecotri-waste-detection
+  detection_registered_model: ecotri-detector
+
+# Baseline + validation croisée (cahier MLOps §3) : embeddings figés d'un CNN pré-entraîné
+# + régression logistique, StratifiedKFold sur train+val (le test reste intouché).
+cv:
+  backbone: mobilenetv3_large_100
+  n_splits: 5
+  max_per_class: 250            # sous-échantillon par classe (CPU-friendly)
+  pretrained: true
+  C: 1.0
+  seed: 42
 
 # Benchmark multi-architectures (exigence groupe de 4 : "comparaison rigoureuse de multiples architectures")
 # Même split, même seed, même budget d'époques, même loss/augmentations -> comparaison équitable
@@ -39,3 +51,42 @@ benchmark:
     - convnext_tiny             # CNN "modernisé" (28M)
   epochs: 10
   latency_budget_ms: 100        # contrainte de production pour la recommandation (CPU, INT8, batch 1)
+
+# Détection d'objets YOLO (plusieurs déchets par image) — dataset TACO (COCO) converti en YOLO
+detection:
+  source: taco                  # taco (annotations.json COCO) | yolo (dataset déjà au format YOLO)
+  raw_dir: data/raw/taco
+  processed_dir: data/processed_detection
+  class_map: configs/detection_classes.yaml
+  val_size: 0.15
+  test_size: 0.15
+  seed: 42
+  max_side: 1024                # images ré-enregistrées (EXIF corrigé) avec ce côté max
+  model: yolo11n.pt             # yolo11n.pt | yolo11s.pt | yolov8n.pt (poids COCO pré-entraînés)
+  imgsz: 640
+  epochs: 60
+  batch: 16
+  patience: 15
+  workers: 2
+  conf: 0.25                    # seuil de confiance en service
+  iou: 0.45                     # seuil NMS
+
+# Quality gate : un modèle candidat n'est promu que s'il passe ces seuils ET ne régresse pas
+# par rapport au modèle "production" du Model Registry (Continuous Training).
+quality_gate:
+  classifier:
+    metric: test_f1_macro
+    min_value: 0.85
+    max_regression: 0.005       # tolérance vs production
+    max_latency_ms: 150         # onnx_int8_latency_ms
+  detector:
+    metric: test_map50
+    min_value: 0.30
+    max_regression: 0.01
+    max_latency_ms: 250
+
+# Monitoring / Continuous Training
+monitoring:
+  drift_share_threshold: 0.4    # part de descripteurs en dérive (Evidently) déclenchant un réentraînement
+  min_current_samples: 50
+  window: 500                   # dernières prédictions analysées

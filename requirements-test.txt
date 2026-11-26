@@ -1,0 +1,7 @@
+# Dépendances de la CI (tests unitaires + intégration) : sans PyTorch ni Ultralytics (tests "torch" sautés)
+-r backend/requirements-dev.txt
+pandas>=2.2
+scikit-learn>=1.4
+mlflow>=2.14
+evidently>=0.7,<0.8
+prefect>=3.0

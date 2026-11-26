@@ -1,0 +1,139 @@
+name: CD
+
+# Livraison continue :
+#   push sur main  -> CI -> build + push des images (GHCR, tag = sha) -> déploiement STAGING
+#                  -> tests d'intégration post-déploiement sur staging -> déploiement PROD
+#                     (environnement GitHub "production" : approbation manuelle configurable)
+#   tag vX.Y.Z     -> même chaîne, images aussi taguées X.Y.Z
+# Rollback : deploy/deploy.sh revient automatiquement à l'image précédente si le smoke test échoue ;
+#            workflow_dispatch avec `rollback: true` pour revenir manuellement à l'image précédente.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environnement à (re)déployer"
+        type: choice
+        options: [staging, prod]
+        default: staging
+      rollback:
+        description: "Revenir à l'image précédente (au lieu de déployer ce commit)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  ci:
+    if: ${{ !inputs.rollback }}
+    uses: ./.github/workflows/ci.yml
+
+  build-push:
+    name: Build & push (${{ matrix.name }})
+    needs: ci
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: backend, context: ., file: backend/Dockerfile }
+          - { name: frontend, context: frontend, file: frontend/Dockerfile }
+          - { name: mlflow, context: ., file: docker/mlflow.Dockerfile }
+          - { name: train, context: ., file: docker/train.Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Nom d'image (minuscules)
+        run: echo "IMAGE=$(echo '${{ env.REGISTRY }}' | tr '[:upper:]' '[:lower:]')/ecotri-${{ matrix.name }}" >> "$GITHUB_ENV"
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  deploy-staging:
+    name: Déploiement STAGING
+    needs: build-push
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && !inputs.rollback }}
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.${{ vars.DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy.sh ENV=staging (rollback automatique si smoke test KO)
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          command_timeout: 20m
+          script: ENV=staging TAG=${{ github.sha }} bash ~/ecotri/deploy/deploy.sh
+      - name: Tests d'intégration post-déploiement (staging)
+        run: |
+          pip install httpx numpy pillow
+          python scripts/smoke_api.py --api "https://staging.${{ vars.DOMAIN }}/api" --env staging --n 20 --p95-ms 2000
+
+  deploy-prod:
+    name: Déploiement PROD
+    needs: deploy-staging
+    if: ${{ vars.DEPLOY_ENABLED == 'true' && !inputs.rollback && (github.event_name != 'workflow_dispatch' || inputs.environment == 'prod') }}
+    runs-on: ubuntu-latest
+    environment:
+      name: production          # Settings > Environments > production : "Required reviewers" = approbation manuelle
+      url: https://${{ vars.DOMAIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy.sh ENV=prod (rollback automatique si smoke test KO)
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          command_timeout: 20m
+          script: ENV=prod TAG=${{ github.sha }} bash ~/ecotri/deploy/deploy.sh
+      - name: Tests d'intégration post-déploiement (prod)
+        run: |
+          pip install httpx numpy pillow
+          python scripts/smoke_api.py --api "https://${{ vars.DOMAIN }}/api" --env prod --n 10 --p95-ms 2000
+
+  rollback:
+    name: Rollback manuel (${{ inputs.environment }})
+    if: ${{ inputs.rollback && vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment == 'prod' && 'production' || 'staging' }}
+    steps:
+      - uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: ENV=${{ inputs.environment }} bash ~/ecotri/deploy/rollback.sh app

@@ -1,0 +1,73 @@
+# Paramètres du TEST DE FUMÉE du pipeline (données synthétiques, CPU, quelques minutes).
+# Utilisé par scripts/smoke_pipeline.sh et le job CI `pipeline-smoke` — jamais pour un vrai entraînement.
+data:
+  raw_dir: data/raw/garbage_classification
+  processed_dir: data/processed
+  val_size: 0.2
+  test_size: 0.2
+  seed: 42
+  img_size: 96
+
+train:
+  model: mobilenetv3_small_050
+  pretrained: false
+  epochs: 2
+  batch_size: 16
+  lr: 0.001
+  weight_decay: 0.01
+  loss: focal
+  focal_gamma: 2.0
+  use_class_weights: true
+  mixup_cutmix: true
+  mix_prob: 0.5
+  label_smoothing: 0.0
+  freeze_epochs: 1
+  patience: 4
+  num_workers: 0
+  seed: 42
+
+mlflow:
+  experiment: ecotri-smoke
+  registered_model: ecotri-classifier
+  detection_experiment: ecotri-smoke-detection
+  detection_registered_model: ecotri-detector
+
+cv:
+  backbone: mobilenetv3_small_050
+  n_splits: 3
+  max_per_class: 30
+  pretrained: false
+  C: 1.0
+  seed: 42
+
+benchmark:
+  models: [mobilenetv3_small_050]
+  epochs: 1
+  latency_budget_ms: 100
+
+detection:
+  source: taco
+  raw_dir: data/raw/taco
+  processed_dir: data/processed_detection
+  class_map: configs/detection_classes.yaml
+  val_size: 0.2
+  test_size: 0.2
+  seed: 42
+  max_side: 640
+  model: yolo11n.yaml          # architecture sans poids pré-entraînés (aucun téléchargement)
+  imgsz: 320
+  epochs: 2
+  batch: 8
+  patience: 5
+  workers: 0
+  conf: 0.01
+  iou: 0.45
+
+quality_gate:
+  classifier: {metric: test_f1_macro, min_value: 0.0, max_regression: 1.0, max_latency_ms: 10000}
+  detector: {metric: test_map50, min_value: 0.0, max_regression: 1.0, max_latency_ms: 10000}
+
+monitoring:
+  drift_share_threshold: 0.4
+  min_current_samples: 20
+  window: 500

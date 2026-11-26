@@ -1,7 +1,32 @@
-# Lancement complet : docker-compose up --build
-#   Frontend : http://localhost:8080 | API (Swagger) : http://localhost:8000/docs
-#   Prometheus : http://localhost:9090 | Grafana : http://localhost:3000 (admin / ecotri)
+# EcoTri — environnement local complet (DEV).
+#
+#   docker compose up --build                     # application + monitoring
+#   docker compose --profile mlops up --build     # + plateforme MLOps (MinIO, MLflow, Prefect, CT)
+#   docker compose --profile registry up -d registry   # registre Docker local (localhost:5005)
+#
+#   Application          http://localhost:8080      API / Swagger   http://localhost:8000/docs
+#   Grafana              http://localhost:3000      Prometheus      http://localhost:9090
+#   Alertmanager         http://localhost:9093
+#   MLflow (mlops)       http://localhost:5000      Prefect (mlops) http://localhost:4200
+#   MinIO console        http://localhost:9001      (remote DVC + artefacts MLflow)
+#
+# Identifiants : copier .env.example en .env (valeurs de démo par défaut ci-dessous).
+
+x-mlops-env: &mlops-env
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+  AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-ecotri}
+  AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-ecotri-secret}
+  ECOTRI_DVC_REMOTE: minio-docker
+  PREFECT_API_URL: http://prefect-server:4200/api
+  ECOTRI_PROD_API: http://backend:8000
+  ECOTRI_ADMIN_TOKEN: ${ECOTRI_ADMIN_TOKEN:-dev-token}
+  ECOTRI_PREDICTION_LOG: /workspace/logs/predictions.jsonl
+  PROMETHEUS_URL: http://prometheus:9090
+  ECOTRI_GIT_COMMIT: ${ECOTRI_GIT_COMMIT:-0}
+
 services:
+  # ------------------------------------------------------------------ application
   backend:
     build:
       context: .
@@ -12,11 +37,14 @@ services:
     container_name: ecotri-backend
     ports:
       - "8000:8000"
-    volumes:
-      - ./models:/app/models:ro          # poids + reference_stats.json récupérés via `dvc pull`
+    env_file: configs/environments/dev.env
     environment:
-      ECOTRI_ONNX_FILE: model_int8.onnx
+      ECOTRI_ADMIN_TOKEN: ${ECOTRI_ADMIN_TOKEN:-dev-token}
       ECOTRI_CORS_ORIGINS: '["http://localhost:8080","http://localhost:5173"]'
+      ECOTRI_MLFLOW_TRACKING_URI: http://mlflow:5000
+    volumes:
+      - ./models:/app/models:ro          # poids + reference_stats.json (dvc pull / dvc repro)
+      - ./logs:/app/logs                 # journal JSONL des prédictions (lu par Evidently)
     restart: unless-stopped
 
   frontend:
@@ -27,11 +55,14 @@ services:
     container_name: ecotri-frontend
     ports:
       - "8080:80"
+    environment:
+      BACKEND_URL: http://backend:8000
     depends_on:
       backend:
         condition: service_healthy
     restart: unless-stopped
 
+  # ------------------------------------------------------------------ monitoring
   prometheus:
     image: prom/prometheus:v3.5.0
     container_name: ecotri-prometheus
@@ -49,6 +80,16 @@ services:
       - backend
     restart: unless-stopped
 
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: ecotri-alertmanager
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:12.1.0
     container_name: ecotri-grafana
@@ -60,8 +101,6 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"            # lecture seule sans login (démo)
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ecotri.json
-      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
-      GF_SERVER_SERVE_FROM_SUB_PATH: ${GRAFANA_SUB_PATH:-false}
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -70,6 +109,141 @@ services:
       - prometheus
     restart: unless-stopped
 
+  # ------------------------------------------------------------------ plateforme MLOps (profil "mlops")
+  minio:
+    profiles: ["mlops"]
+    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: ecotri-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ecotri}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ecotri-secret}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      retries: 10
+    restart: unless-stopped
+
+  minio-init:          # crée les buckets : dvc-store (remote DVC) et mlflow (artefacts)
+    profiles: ["mlops"]
+    image: minio/mc:RELEASE.2025-04-16T18-13-26Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
+             mc mb --ignore-existing local/dvc-store local/mlflow && mc version enable local/dvc-store"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ecotri}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ecotri-secret}
+
+  postgres:
+    profiles: ["mlops"]
+    image: postgres:16-alpine
+    container_name: ecotri-postgres
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mlflow}
+      POSTGRES_DB: mlflow
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  mlflow:
+    profiles: ["mlops"]
+    build:
+      context: .
+      dockerfile: docker/mlflow.Dockerfile
+    image: ${REGISTRY:-ecotri}/ecotri-mlflow:${TAG:-latest}
+    container_name: ecotri-mlflow
+    ports:
+      - "5000:5000"
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql://mlflow:${POSTGRES_PASSWORD:-mlflow}@postgres:5432/mlflow
+      MLFLOW_ARTIFACTS_DESTINATION: s3://mlflow
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-ecotri}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-ecotri-secret}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  prefect-server:
+    profiles: ["mlops"]
+    image: prefecthq/prefect:3-python3.11
+    container_name: ecotri-prefect
+    command: ["prefect", "server", "start", "--host", "0.0.0.0"]
+    ports:
+      - "4200:4200"
+    environment:
+      PREFECT_UI_API_URL: http://localhost:4200/api
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+    volumes:
+      - prefect-data:/root/.prefect
+    restart: unless-stopped
+
+  prefect-worker:      # sert les déploiements planifiés (ingestion, monitoring, CT) — src/pipelines/serve.py
+    profiles: ["mlops"]
+    build:
+      context: .
+      dockerfile: docker/train.Dockerfile
+    image: ${REGISTRY:-ecotri}/ecotri-train:${TAG:-latest}
+    container_name: ecotri-prefect-worker
+    command: ["python", "-m", "src.pipelines.serve"]
+    working_dir: /workspace
+    environment: *mlops-env
+    volumes:
+      - .:/workspace
+    depends_on:
+      - prefect-server
+      - mlflow
+    restart: unless-stopped
+
+  ct-webhook:          # Alertmanager -> déploiement Prefect continuous-training/ct-on-demand
+    profiles: ["mlops"]
+    image: ${REGISTRY:-ecotri}/ecotri-train:${TAG:-latest}
+    container_name: ecotri-ct-webhook
+    command: ["uvicorn", "src.pipelines.webhook:app", "--host", "0.0.0.0", "--port", "8090"]
+    working_dir: /workspace
+    ports:
+      - "8090:8090"
+    environment:
+      <<: *mlops-env
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-}
+      GITHUB_TOKEN: ${GITHUB_DISPATCH_TOKEN:-}
+    volumes:
+      - .:/workspace
+    depends_on:
+      - prefect-worker
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------ registre Docker local (profil "registry")
+  registry:
+    profiles: ["registry"]
+    image: registry:2
+    container_name: ecotri-registry
+    ports:
+      - "5005:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+    restart: unless-stopped
+
 volumes:
   prometheus-data:
   grafana-data:
+  minio-data:
+  postgres-data:
+  prefect-data:
+  registry-data:

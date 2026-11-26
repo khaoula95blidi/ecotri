@@ -16,9 +16,13 @@ export interface PredictionResponse {
 
 export interface HealthResponse {
   status: 'ok' | 'degraded'
+  env: string
+  model_source: string
   model_loaded: boolean
   model_version: string | null
   model_file: string | null
+  detector_loaded: boolean
+  detector_version: string | null
   gpu_available: boolean
   gradcam_available: boolean
   uptime_s: number
@@ -178,3 +182,51 @@ export const FEATURE_LABELS_FR: Record<string, string> = {
   aspect_ratio: 'Ratio largeur/hauteur',
   confidence: 'Confiance du modèle',
 }
+
+/** Détection YOLO (POST /detect) */
+export interface DetectionBox {
+  label: string
+  confidence: number
+  bin: string
+  box: [number, number, number, number]
+  box_normalized: [number, number, number, number]
+}
+
+export interface DetectionResponse {
+  filename: string | null
+  image_width: number
+  image_height: number
+  count: number
+  detections: DetectionBox[]
+  bins_summary: Record<string, number>
+  inference_time_ms: number
+  model_version: string
+}
+
+export interface DetectionResult {
+  detection: DetectionResponse
+  latency: Latency
+}
+
+export const DET_LABELS_FR: Record<string, string> = {
+  plastic: 'Plastique',
+  metal: 'Métal',
+  glass: 'Verre',
+  paper_cardboard: 'Papier / carton',
+  organic: 'Biodéchet',
+  battery: 'Pile / batterie',
+  other: 'Résiduel',
+}
+
+export const DET_COLORS: Record<string, string> = {
+  plastic: '#ca8a04',
+  metal: '#475569',
+  glass: '#15803d',
+  paper_cardboard: '#0284c7',
+  organic: '#92400e',
+  battery: '#dc2626',
+  other: '#1f2937',
+}
+
+export const detLabelFr = (cls: string): string => DET_LABELS_FR[cls] ?? labelFr(cls)
+export const detColor = (cls: string): string => DET_COLORS[cls] ?? classColor(cls)

@@ -1,0 +1,32 @@
+# Routage des alertes Prometheus.
+#  - alertes de DÉRIVE -> webhook CT (src/pipelines/webhook.py) -> flow Prefect continuous-training
+#  - toutes les alertes -> receveur "notifications" (à brancher sur Slack / e-mail / Discord si besoin)
+route:
+  receiver: notifications
+  group_by: ["alertname", "env"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: continuous-training
+      matchers:
+        - alertname =~ "InputDataDrift|ConfidenceDrift|PredictionDistributionShift"
+        - env != "staging"
+      continue: true
+
+receivers:
+  - name: continuous-training
+    webhook_configs:
+      - url: http://ct-webhook:8090/alertmanager
+        send_resolved: false
+  - name: notifications
+    # Exemple Slack (décommenter et renseigner) :
+    # slack_configs:
+    #   - api_url: https://hooks.slack.com/services/XXX
+    #     channel: "#ecotri-alerts"
+    webhook_configs: []
+
+inhibit_rules:
+  - source_matchers: [alertname = "BackendDown"]
+    target_matchers: [severity = "warning"]
+    equal: ["env"]
