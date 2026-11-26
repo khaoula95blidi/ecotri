@@ -38,6 +38,8 @@ class ModelService:
     def __init__(self, model_dir: Path, onnx_file: str, checkpoint_file: str = "best.pt", enable_gradcam: bool = True):
         self.model_dir = Path(model_dir)
         self.metadata = load_json(self.model_dir / "metadata.json")
+        if onnx_file == "auto":  # fichier choisi par l'évaluation (INT8 seulement s'il ne dégrade pas le F1)
+            onnx_file = self.metadata.get("serving_file", "model_int8.onnx")
         path = self.model_dir / onnx_file
         if not path.exists():
             path = self.model_dir / "model.onnx"

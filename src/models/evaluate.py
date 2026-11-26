@@ -124,24 +124,62 @@ def calibration_batches(loader, n_images: int = 128) -> list[np.ndarray]:
     return out
 
 
-def quantize_int8(fp32, int8, calib: list[np.ndarray] | None = None) -> str:
-    """INT8 statique QDQ calibrée (convolutions + linéaires, per-channel) ; repli dynamique sinon.
+QUANT_CANDIDATES = [
+    # (nom, kwargs quantize_static) — du plus agressif au plus conservateur.
+    # ConvNeXt est sensible : LayerNorm / GELU / Add quantifiés + calibration MinMax font
+    # s'effondrer la précision. On ne quantifie alors que les opérateurs à poids (Conv, MatMul, Gemm).
+    ("static_qdq_all", {}),
+    ("static_qdq_conv_matmul", {"op_types_to_quantize": ["Conv", "MatMul", "Gemm"]}),
+    ("static_qdq_conv_matmul_percentile", {"op_types_to_quantize": ["Conv", "MatMul", "Gemm"], "percentile": True}),
+]
 
-    La quantification dynamique ne touche que MatMul/Gemm : quasi sans effet sur un CNN pur
-    (ResNet, MobileNet, EfficientNet). La statique quantifie aussi les Conv -> /4 en taille.
+
+def quantize_static_variant(fp32, int8, calib: list[np.ndarray], op_types=None, percentile=False) -> None:
+    from onnxruntime.quantization import CalibrationMethod
+
+    pre = str(int8).replace(".onnx", "_pre.onnx")
+    quant_pre_process(str(fp32), pre)
+    kw = {"op_types_to_quantize": op_types} if op_types else {}
+    if percentile:
+        kw["calibrate_method"] = CalibrationMethod.Percentile
+        kw["extra_options"] = {"CalibPercentile": 99.99}
+    quantize_static(
+        pre,
+        str(int8),
+        ArrayCalibrationReader(calib),
+        quant_format=QuantFormat.QDQ,
+        per_channel=True,
+        weight_type=QuantType.QInt8,
+        activation_type=QuantType.QUInt8,
+        **kw,
+    )
+    os.remove(pre)
+
+
+def quantize_int8(fp32, int8, calib, val_df, img_size: int, max_drop: float = 0.02, n_val: int = 400) -> dict:
+    """Essaie plusieurs variantes INT8, les évalue sur la VALIDATION et garde la première dont la
+    chute de F1-macro vs FP32 reste <= max_drop. Si aucune ne convient, le service utilise FP32.
+
+    Retourne {"method", "serving_file", "val_f1_fp32", "val_f1_int8", "tried"}.
     """
-    if calib:
+    val = val_df.sample(min(n_val, len(val_df)), random_state=0)
+    _, f1_ref = ort_eval(ort_session(fp32), val, img_size)
+    tried = {}
+    for name, cfg in QUANT_CANDIDATES:
         try:
-            pre = str(int8).replace(".onnx", "_pre.onnx")
-            quant_pre_process(str(fp32), pre)
-            quantize_static(pre, str(int8), ArrayCalibrationReader(calib), quant_format=QuantFormat.QDQ,
-                            per_channel=True, weight_type=QuantType.QInt8, activation_type=QuantType.QUInt8)
-            os.remove(pre)
-            return "static_qdq"
+            quantize_static_variant(fp32, int8, calib, cfg.get("op_types_to_quantize"), cfg.get("percentile", False))
         except Exception as e:  # opérateur non supporté, etc.
-            print(f"[quant] statique impossible ({e}) -> dynamique")
+            print(f"[quant] {name} impossible ({e})")
+            continue
+        _, f1 = ort_eval(ort_session(int8), val, img_size)
+        tried[name] = round(f1, 4)
+        print(f"[quant] {name}: F1 val {f1:.4f} (FP32 {f1_ref:.4f})")
+        if f1_ref - f1 <= max_drop:
+            return {"method": name, "serving_file": "model_int8.onnx", "val_f1_fp32": f1_ref, "val_f1_int8": f1, "tried": tried}
+    # aucune variante acceptable : on garde un fichier INT8 dynamique pour info mais on SERT le FP32
     quantize_dynamic(str(fp32), str(int8), weight_type=QuantType.QInt8, op_types_to_quantize=["MatMul", "Gemm"])
-    return "dynamic"
+    print("[quant] aucune variante INT8 ne respecte la tolérance -> service en FP32")
+    return {"method": "fp32_fallback", "serving_file": "model.onnx", "val_f1_fp32": f1_ref, "val_f1_int8": None, "tried": tried}
 
 
 def ort_session(path) -> ort.InferenceSession:
@@ -271,10 +309,12 @@ def main() -> None:
     test_df = pd.read_csv(processed / "test.csv")
     plot_gradcam_examples(model, test_df, classes, img_size, REPORTS_DIR / "gradcam_examples.png")
 
-    # 2) Export ONNX + quantification INT8 dynamique
+    # 2) Export ONNX + quantification INT8 statique, validée sur le jeu de validation
     fp32, int8 = MODELS_DIR / "model.onnx", MODELS_DIR / "model_int8.onnx"
     export_onnx(model, img_size, fp32)
-    quant_method = quantize_int8(fp32, int8, calibration_batches(loaders["val"]))
+    val_df = pd.read_csv(processed / "val.csv")
+    quant = quantize_int8(fp32, int8, calibration_batches(loaders["val"]), val_df, img_size)
+    quant_method = quant["method"]
 
     x = torch.randn(2, 3, img_size, img_size)
     with torch.no_grad():
@@ -289,8 +329,12 @@ def main() -> None:
     acc8, f18 = ort_eval(s8, test_df, img_size, args.ort_limit)
     metrics.update({"onnx_fp32_test_accuracy": acc32, "onnx_fp32_test_f1_macro": f132,
                     "onnx_int8_test_accuracy": acc8, "onnx_int8_test_f1_macro": f18})
+    serving_int8 = quant["serving_file"] == "model_int8.onnx"
+    metrics["serving_latency_ms"] = metrics["onnx_int8_latency_ms" if serving_int8 else "onnx_fp32_latency_ms"]
+    metrics["serving_test_f1_macro"] = f18 if serving_int8 else f132
     save_json(metrics, REPORTS_DIR / "metrics.json")
-    mlflow_params = {"quantization": quant_method}
+    save_json(quant, REPORTS_DIR / "quantization.json")
+    mlflow_params = {"quantization": quant_method, "serving_file": quant["serving_file"]}
     print({k: round(v, 4) for k, v in metrics.items()})
 
     # 3) Référence pour la détection de dérive (lue par l'API au démarrage)
@@ -299,7 +343,7 @@ def main() -> None:
     # 4) Quality gate vs modèle "production" du registre
     gate_cfg = params["quality_gate"]["classifier"]
     prod_metrics = None if args.no_registry else safe_production_metrics(mp["registered_model"])
-    gate = quality_gate(metrics, prod_metrics, gate_cfg, latency_key="onnx_int8_latency_ms")
+    gate = quality_gate(metrics, prod_metrics, gate_cfg, latency_key="serving_latency_ms")
     print(f"[gate] {'OK' if gate.passed else 'REFUSÉ'} : {gate.reasons}")
 
     # 5) MLflow : on reprend le run d'entraînement, on enregistre le modèle et son bundle de service
@@ -308,13 +352,14 @@ def main() -> None:
     version = None
     with mlflow.start_run(run_id=ckpt.get("mlflow_run_id")):
         mlflow.log_metrics(metrics)
-        mlflow.log_params(mlflow_params)
+        # tags (et non params) : une ré-évaluation du même run peut changer ces valeurs
+        mlflow.set_tags({f"eval.{k}": v for k, v in mlflow_params.items()})
         mlflow.set_tag("quality_gate", "passed" if gate.passed else "failed")
-        for f in ["metrics.json", "confusion_matrix.png", "classification_report.csv", "gradcam_examples.png"]:
+        for f in ["metrics.json", "quantization.json", "confusion_matrix.png", "classification_report.csv", "gradcam_examples.png"]:
             mlflow.log_artifact(str(REPORTS_DIR / f), "evaluation")
         if not args.no_registry:
             version = log_onnx_to_registry(fp32, mp["registered_model"])
-        write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_method, version)
+        write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_method, version, quant["serving_file"])
         # bundle de service : tout ce dont l'API a besoin pour servir CETTE version
         for f in ["model_int8.onnx", "model.onnx", "metadata.json", "reference_stats.json", "best.pt"]:
             mlflow.log_artifact(str(MODELS_DIR / f), SERVING_ARTIFACTS["classifier"])
@@ -338,7 +383,7 @@ def safe_production_metrics(name: str) -> dict | None:
         return None
 
 
-def write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_method, version) -> None:
+def write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_method, version, serving_file) -> None:
     """Métadonnées lues par l'API (/model/metadata)."""
     save_json(
         {
@@ -356,6 +401,7 @@ def write_metadata(ckpt, model, classes, img_size, metrics, processed, quant_met
             "metrics": {k: round(v, 4) for k, v in metrics.items()},
             "train_distribution": train_distribution(processed),
             "quantization": quant_method,
+            "serving_file": serving_file,
         },
         MODELS_DIR / "metadata.json",
     )
