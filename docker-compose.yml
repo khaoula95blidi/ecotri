@@ -54,7 +54,7 @@ services:
     image: ${REGISTRY:-ecotri}/ecotri-frontend:${TAG:-latest}
     container_name: ecotri-frontend
     ports:
-      - "8080:80"
+      - "8090:80"
     environment:
       BACKEND_URL: http://backend:8000
     depends_on:
