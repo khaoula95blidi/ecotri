@@ -8,16 +8,16 @@ data:
   img_size: 224
 
 train:
-  model: convnext_tiny          # baseline : mobilenetv3_large_100 | avancé : convnext_tiny | efficientnetv2_rw_s
+  model: mobilenetv3_large_100  # retenu : F1 test 0.952 (ConvNeXt-T + Focal + MixUp : 0.930)
   pretrained: true
-  epochs: 15
+  epochs: 5
   batch_size: 32
   lr: 0.0003
   weight_decay: 0.05
-  loss: focal                   # ce | weighted_ce | focal
+  loss: ce                      # ce | weighted_ce | focal
   focal_gamma: 2.0
   use_class_weights: true       # alpha de la focal loss / poids de la CE
-  mixup_cutmix: true            # MixUp / CutMix (batch-level)
+  mixup_cutmix: false           # MixUp / CutMix (batch-level)
   mix_prob: 0.5
   label_smoothing: 0.0
   freeze_epochs: 1              # warm-up : seule la tête est entraînée

@@ -1,9 +1,9 @@
 {
   "method": "dynamic_matmul",
   "serving_file": "model_int8.onnx",
-  "val_f1_fp32": 0.9198008952513518,
-  "val_f1_int8": 0.9195029535349907,
+  "val_f1_fp32": 0.9514210961521452,
+  "val_f1_int8": 0.9512222015657482,
   "tried": {
-    "dynamic_matmul": 0.9195
+    "dynamic_matmul": 0.9512
   }
 }

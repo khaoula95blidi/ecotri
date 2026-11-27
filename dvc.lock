@@ -37,8 +37,8 @@ stages:
       nfiles: 5
     - path: src/data/dataset.py
       hash: md5
-      md5: 250b8ce81b281f6a99ed4f40637da4b9
-      size: 7388
+      md5: a352d393a22af9a1cb05da0aff472ee1
+      size: 7891
     - path: src/models/architecture.py
       hash: md5
       md5: a3d4e222fb67d4cfc408295c1988acbb
@@ -54,16 +54,16 @@ stages:
     params:
       params.yaml:
         train:
-          model: convnext_tiny
+          model: mobilenetv3_large_100
           pretrained: true
-          epochs: 15
+          epochs: 5
           batch_size: 32
           lr: 0.0003
           weight_decay: 0.05
-          loss: focal
+          loss: ce
           focal_gamma: 2.0
           use_class_weights: true
-          mixup_cutmix: true
+          mixup_cutmix: false
           mix_prob: 0.5
           label_smoothing: 0.0
           freeze_epochs: 1
@@ -73,8 +73,8 @@ stages:
     outs:
     - path: models/best.pt
       hash: md5
-      md5: d049747261ce8798b26478ce45cd4eb3
-      size: 111375903
+      md5: a1c8eb66d26ba115fc742af3ff861f7f
+      size: 17058325
     - path: reports/train_history.csv
       hash: md5
       md5: 82caa02d058632c7dc9421351e639b40
@@ -93,8 +93,8 @@ stages:
       nfiles: 5
     - path: models/best.pt
       hash: md5
-      md5: d049747261ce8798b26478ce45cd4eb3
-      size: 111375903
+      md5: a1c8eb66d26ba115fc742af3ff861f7f
+      size: 17058325
     - path: src/models/evaluate.py
       hash: md5
       md5: 30960b23780ff8edfa3701781bf43306
@@ -121,36 +121,36 @@ stages:
     outs:
     - path: models/metadata.json
       hash: md5
-      md5: 9c4ef1c563c372cc70caa73e37504e01
-      size: 2019
+      md5: 0f382a950e74192f00bf091d8ac09e3c
+      size: 2022
     - path: models/model.onnx
       hash: md5
-      md5: a33bac36704f62871d4272cdcfb6b591
-      size: 111395239
+      md5: 73d7e609146fd915547305979c02f955
+      size: 16856780
     - path: models/model_int8.onnx
       hash: md5
-      md5: 61052bdab0724ba3276e17c24df63564
-      size: 33812666
+      md5: 2195d2663bd03e0074d85ef7f34b1665
+      size: 16823348
     - path: models/reference_stats.json
       hash: md5
-      md5: 87f573b32a15d1e93fda002fe7cfc29e
-      size: 111843
+      md5: 305bb6c05b88e5ef9a3acc3804500716
+      size: 108156
     - path: reports/confusion_matrix.png
       hash: md5
-      md5: 9e825ff56f53b44aede5aaceb9a992e6
-      size: 113895
+      md5: f6277a0d7e5cfde72321466f0ae480c0
+      size: 113954
     - path: reports/gate.json
       hash: md5
-      md5: d62aab2dfd94a8307f99f2e605f9c2ef
-      size: 216
+      md5: 0dfe41422bb113ba30e7239faac0e47f
+      size: 230
     - path: reports/gradcam_examples.png
       hash: md5
-      md5: dfb44a5093710ade8eafcb64217c1663
-      size: 1422255
+      md5: ed82cc2af4a6257f5f93043093b7faac
+      size: 1466188
     - path: reports/metrics.json
       hash: md5
-      md5: 97e635a439870e611af6bde4831bc11f
-      size: 675
+      md5: 388508e3bd4046c49cd69b32c4cf0fe0
+      size: 670
   prepare_det:
     cmd: python -m src.data.detection
     deps:
