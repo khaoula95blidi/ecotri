@@ -154,24 +154,30 @@ def build_transforms(img_size: int, train: bool):
     )
 
 
+class WasteDataset:
+    """Dataset map-style (DataLoader n'exige que __len__ / __getitem__).
+
+    Défini au niveau du module (et non dans une fonction) pour être picklable : sous Windows,
+    les workers du DataLoader sont lancés en mode "spawn" et doivent pouvoir sérialiser le dataset.
+    Volontairement sans héritage de torch Dataset : ce module reste importable sans PyTorch (CI).
+    """
+
+    def __init__(self, csv_path: str | Path, transform=None):
+        self.df = pd.read_csv(csv_path)
+        self.transform = transform
+
+    def __len__(self) -> int:
+        return len(self.df)
+
+    def __getitem__(self, idx: int):
+        row = self.df.iloc[idx]
+        img = Image.open(ROOT / row["path"]).convert("RGB")
+        if self.transform:
+            img = self.transform(img)
+        return img, int(row["target"])
+
+
 def get_dataset_class():
-    from torch.utils.data import Dataset
-
-    class WasteDataset(Dataset):
-        def __init__(self, csv_path: str | Path, transform=None):
-            self.df = pd.read_csv(csv_path)
-            self.transform = transform
-
-        def __len__(self) -> int:
-            return len(self.df)
-
-        def __getitem__(self, idx: int):
-            row = self.df.iloc[idx]
-            img = Image.open(ROOT / row["path"]).convert("RGB")
-            if self.transform:
-                img = self.transform(img)
-            return img, int(row["target"])
-
     return WasteDataset
 
 
