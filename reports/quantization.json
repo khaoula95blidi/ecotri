@@ -1,0 +1,11 @@
+{
+  "method": "fp32_fallback",
+  "serving_file": "model.onnx",
+  "val_f1_fp32": 0.9151167594243482,
+  "val_f1_int8": null,
+  "tried": {
+    "static_qdq_all": 0.3318,
+    "static_qdq_conv_matmul": 0.8364,
+    "static_qdq_conv_matmul_percentile": 0.8444
+  }
+}

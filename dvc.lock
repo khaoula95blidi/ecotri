@@ -1,0 +1,261 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: python -m src.data.dataset
+    deps:
+    - path: data/raw/garbage_classification
+      hash: md5
+      md5: bb4c3396cd6eb768a591ee5cd3ad8555.dir
+      size: 250508234
+      nfiles: 15515
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 250b8ce81b281f6a99ed4f40637da4b9
+      size: 7388
+    params:
+      params.yaml:
+        data:
+          raw_dir: data/raw/garbage_classification
+          processed_dir: data/processed
+          val_size: 0.15
+          test_size: 0.15
+          seed: 42
+          img_size: 224
+    outs:
+    - path: data/processed
+      hash: md5
+      md5: 1118494c19bdd2560ea7ea0ffc2ef74e.dir
+      size: 1551372
+      nfiles: 5
+  train:
+    cmd: python -m src.models.train
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 1118494c19bdd2560ea7ea0ffc2ef74e.dir
+      size: 1551372
+      nfiles: 5
+    - path: src/data/dataset.py
+      hash: md5
+      md5: 250b8ce81b281f6a99ed4f40637da4b9
+      size: 7388
+    - path: src/models/architecture.py
+      hash: md5
+      md5: a3d4e222fb67d4cfc408295c1988acbb
+      size: 986
+    - path: src/models/losses.py
+      hash: md5
+      md5: c3e266c2cc2e1088dd6fe0d577d337ed
+      size: 1731
+    - path: src/models/train.py
+      hash: md5
+      md5: 87d5e9c36af2a2f0f3dd54844d5e4871
+      size: 8502
+    params:
+      params.yaml:
+        train:
+          model: convnext_tiny
+          pretrained: true
+          epochs: 15
+          batch_size: 32
+          lr: 0.0003
+          weight_decay: 0.05
+          loss: focal
+          focal_gamma: 2.0
+          use_class_weights: true
+          mixup_cutmix: true
+          mix_prob: 0.5
+          label_smoothing: 0.0
+          freeze_epochs: 1
+          patience: 4
+          num_workers: 2
+          seed: 42
+    outs:
+    - path: models/best.pt
+      hash: md5
+      md5: d049747261ce8798b26478ce45cd4eb3
+      size: 111375903
+    - path: reports/train_history.csv
+      hash: md5
+      md5: 82caa02d058632c7dc9421351e639b40
+      size: 665
+    - path: reports/train_metrics.json
+      hash: md5
+      md5: f80eaed2909247e29f33a31037710748
+      size: 119
+  evaluate:
+    cmd: python -m src.models.evaluate
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 1118494c19bdd2560ea7ea0ffc2ef74e.dir
+      size: 1551372
+      nfiles: 5
+    - path: models/best.pt
+      hash: md5
+      md5: d049747261ce8798b26478ce45cd4eb3
+      size: 111375903
+    - path: src/models/evaluate.py
+      hash: md5
+      md5: a64d707730f2cb62b5a5bc8a0ca7a3b7
+      size: 18740
+    - path: src/utils/gradcam.py
+      hash: md5
+      md5: 6e8430a45b60484e91bc907e25809fb1
+      size: 2496
+    - path: src/utils/image_stats.py
+      hash: md5
+      md5: d0c1cd9173fab730fd6b82f7e954e01c
+      size: 2218
+    - path: src/utils/preprocessing.py
+      hash: md5
+      md5: 21ac31d130b3a9a061605820a8a542d1
+      size: 3696
+    params:
+      params.yaml:
+        quality_gate.classifier:
+          metric: test_f1_macro
+          min_value: 0.85
+          max_regression: 0.005
+          max_latency_ms: 150
+    outs:
+    - path: models/metadata.json
+      hash: md5
+      md5: 591fee7c7f20709686ec99fa2e0a2d07
+      size: 1934
+    - path: models/model.onnx
+      hash: md5
+      md5: 7d74e42c04ce6fda1cd2a8147610dace
+      size: 111395239
+    - path: models/model_int8.onnx
+      hash: md5
+      md5: 61052bdab0724ba3276e17c24df63564
+      size: 33812666
+    - path: models/reference_stats.json
+      hash: md5
+      md5: 5db803f6dd499feb6bff28158d83fa27
+      size: 104504
+    - path: reports/confusion_matrix.png
+      hash: md5
+      md5: 94d478ae8cab55b4a7fa10f7bbeb4314
+      size: 129842
+    - path: reports/gate.json
+      hash: md5
+      md5: 8dea321cbc8caab6371ed53ca68f320b
+      size: 207
+    - path: reports/gradcam_examples.png
+      hash: md5
+      md5: c2ff56883591be49f3f4e514aa56b75f
+      size: 1420497
+    - path: reports/metrics.json
+      hash: md5
+      md5: a542c6b06edd07a0d3d0f5331275300d
+      size: 657
+  prepare_det:
+    cmd: python -m src.data.detection
+    deps:
+    - path: configs/detection_classes.yaml
+      hash: md5
+      md5: d34331faf8d08f258b9b43191e6d2fea
+      size: 1682
+    - path: data/raw/taco
+      hash: md5
+      md5: b17abb027f27b76f4e1ed68fc885e23b.dir
+      size: 2625185876
+      nfiles: 1501
+    - path: src/data/detection.py
+      hash: md5
+      md5: 4bf7b59f09929cd7954d61253816952e
+      size: 7615
+    params:
+      params.yaml:
+        detection.max_side: 1024
+        detection.raw_dir: data/raw/taco
+        detection.seed: 42
+        detection.source: taco
+        detection.test_size: 0.15
+        detection.val_size: 0.15
+    outs:
+    - path: data/processed_detection
+      hash: md5
+      md5: 94277fc1693998601fcffbd1b7bad243.dir
+      size: 509010769
+      nfiles: 3003
+  train_det:
+    cmd: python -m src.models.detection.train_yolo
+    deps:
+    - path: data/processed_detection
+      hash: md5
+      md5: 94277fc1693998601fcffbd1b7bad243.dir
+      size: 509010769
+      nfiles: 3003
+    - path: src/models/detection/train_yolo.py
+      hash: md5
+      md5: 7b4e573870b017501fa3b641f96714f6
+      size: 4631
+    params:
+      params.yaml:
+        detection.batch: 8
+        detection.epochs: 150
+        detection.imgsz: 960
+        detection.model: yolo11s.pt
+        detection.patience: 30
+    outs:
+    - path: models/detection/best.pt
+      hash: md5
+      md5: 976c7e06be9b37859738ae90857816b5
+      size: 19188378
+    - path: reports/detection/train_history.csv
+      hash: md5
+      md5: ec29785cd5644891bc5df81a238b4f68
+      size: 8839
+    - path: reports/detection/train_metrics.json
+      hash: md5
+      md5: fba059536a4a854a963cfb61b0b6814f
+      size: 155
+  evaluate_det:
+    cmd: python -m src.models.detection.evaluate_yolo
+    deps:
+    - path: data/processed_detection
+      hash: md5
+      md5: 94277fc1693998601fcffbd1b7bad243.dir
+      size: 509010769
+      nfiles: 3003
+    - path: models/detection/best.pt
+      hash: md5
+      md5: 976c7e06be9b37859738ae90857816b5
+      size: 19188378
+    - path: src/models/detection/evaluate_yolo.py
+      hash: md5
+      md5: 6eaaf726e816b3f2eb7b21c857131cf0
+      size: 7384
+    - path: src/utils/yolo.py
+      hash: md5
+      md5: 694cf770f2d03b2b6697288f03a86c25
+      size: 3336
+    params:
+      params.yaml:
+        detection.conf: 0.25
+        detection.iou: 0.45
+        quality_gate.detector:
+          metric: test_map50
+          min_value: 0.3
+          max_regression: 0.01
+          max_latency_ms: 250
+    outs:
+    - path: models/detection/metadata.json
+      hash: md5
+      md5: 5b5f1e29534d7b6cd9acacdf1894447f
+      size: 882
+    - path: models/detection/model.onnx
+      hash: md5
+      md5: ff32a01eda21f63596f89e83393fcaa8
+      size: 38108064
+    - path: reports/detection/gate.json
+      hash: md5
+      md5: 8316f9a68439b3784dde889a194873ed
+      size: 218
+    - path: reports/detection/metrics.json
+      hash: md5
+      md5: dba7e5801853fc997f7ba78c2bbddbc8
+      size: 495
