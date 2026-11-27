@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "reasons": [
+    "toutes les règles du quality gate sont respectées"
+  ],
+  "candidate": 0.9304797583353519,
+  "production": null,
+  "registered_version": 1,
+  "model": "classifier"
+}

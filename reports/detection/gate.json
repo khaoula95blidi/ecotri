@@ -1,0 +1,11 @@
+{
+  "passed": false,
+  "reasons": [
+    "test_map50=0.2249 < seuil 0.3",
+    "latence 439.1 ms > 250 ms"
+  ],
+  "candidate": 0.22493305986584003,
+  "production": null,
+  "registered_version": 1,
+  "model": "detector"
+}
