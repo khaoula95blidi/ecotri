@@ -41,25 +41,25 @@
     0.224,
     0.225
   ],
-  "version": "1",
+  "version": "3",
   "mlflow_run_id": "1e9a7044977446ee8ac5c42a6de6d2c2",
-  "trained_at": "2026-11-27T08:07:42+00:00",
+  "trained_at": "2026-11-27T10:26:05+00:00",
   "metrics": {
     "test_accuracy": 0.9527,
     "test_f1_macro": 0.9305,
     "test_f1_weighted": 0.9527,
     "test_top2_accuracy": 0.9819,
     "onnx_max_abs_diff": 0.0,
-    "onnx_fp32_latency_ms": 58.2069,
-    "onnx_int8_latency_ms": 44.8501,
+    "onnx_fp32_latency_ms": 33.7283,
+    "onnx_int8_latency_ms": 22.5296,
     "onnx_fp32_size_mb": 111.3952,
     "onnx_int8_size_mb": 33.8127,
     "onnx_fp32_test_accuracy": 0.9522,
     "onnx_fp32_test_f1_macro": 0.9294,
-    "onnx_int8_test_accuracy": 0.9509,
-    "onnx_int8_test_f1_macro": 0.9272,
-    "serving_latency_ms": 58.2069,
-    "serving_test_f1_macro": 0.9294
+    "onnx_int8_test_accuracy": 0.9522,
+    "onnx_int8_test_f1_macro": 0.9291,
+    "serving_latency_ms": 22.5296,
+    "serving_test_f1_macro": 0.9291
   },
   "train_distribution": {
     "clothes": 0.3437,
@@ -75,6 +75,6 @@
     "green-glass": 0.0396,
     "brown-glass": 0.0392
   },
-  "quantization": "fp32_fallback",
-  "serving_file": "model.onnx"
+  "quantization": "dynamic_matmul",
+  "serving_file": "model_int8.onnx"
 }

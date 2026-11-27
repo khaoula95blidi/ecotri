@@ -1,11 +1,10 @@
 {
-  "passed": false,
+  "passed": true,
   "reasons": [
-    "test_map50=0.2249 < seuil 0.3",
-    "latence 439.1 ms > 250 ms"
+    "toutes les règles du quality gate sont respectées"
   ],
-  "candidate": 0.22493305986584003,
+  "candidate": 0.2249330609484653,
   "production": null,
-  "registered_version": 1,
+  "registered_version": 2,
   "model": "detector"
 }

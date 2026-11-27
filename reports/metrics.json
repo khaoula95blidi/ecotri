@@ -3,15 +3,15 @@
   "test_f1_macro": 0.9304797583353519,
   "test_f1_weighted": 0.9527043222632278,
   "test_top2_accuracy": 0.9819277108433735,
-  "onnx_max_abs_diff": 1.9371509552001953e-06,
-  "onnx_fp32_latency_ms": 58.2069016000014,
-  "onnx_int8_latency_ms": 44.850123020000865,
+  "onnx_max_abs_diff": 6.198883056640625e-06,
+  "onnx_fp32_latency_ms": 33.72830200009048,
+  "onnx_int8_latency_ms": 22.529625999741256,
   "onnx_fp32_size_mb": 111.395239,
   "onnx_int8_size_mb": 33.812666,
   "onnx_fp32_test_accuracy": 0.9522375215146299,
   "onnx_fp32_test_f1_macro": 0.9294196392676937,
-  "onnx_int8_test_accuracy": 0.9509466437177281,
-  "onnx_int8_test_f1_macro": 0.9272198003059309,
-  "serving_latency_ms": 58.2069016000014,
-  "serving_test_f1_macro": 0.9294196392676937
+  "onnx_int8_test_accuracy": 0.9522375215146299,
+  "onnx_int8_test_f1_macro": 0.9291311441755731,
+  "serving_latency_ms": 22.529625999741256,
+  "serving_test_f1_macro": 0.9291311441755731
 }

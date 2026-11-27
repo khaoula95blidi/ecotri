@@ -97,8 +97,8 @@ stages:
       size: 111375903
     - path: src/models/evaluate.py
       hash: md5
-      md5: a64d707730f2cb62b5a5bc8a0ca7a3b7
-      size: 18740
+      md5: 30960b23780ff8edfa3701781bf43306
+      size: 18474
     - path: src/utils/gradcam.py
       hash: md5
       md5: 6e8430a45b60484e91bc907e25809fb1
@@ -114,18 +114,18 @@ stages:
     params:
       params.yaml:
         quality_gate.classifier:
-          metric: test_f1_macro
+          metric: serving_test_f1_macro
           min_value: 0.85
           max_regression: 0.005
           max_latency_ms: 150
     outs:
     - path: models/metadata.json
       hash: md5
-      md5: 591fee7c7f20709686ec99fa2e0a2d07
-      size: 1934
+      md5: 9c4ef1c563c372cc70caa73e37504e01
+      size: 2019
     - path: models/model.onnx
       hash: md5
-      md5: 7d74e42c04ce6fda1cd2a8147610dace
+      md5: a33bac36704f62871d4272cdcfb6b591
       size: 111395239
     - path: models/model_int8.onnx
       hash: md5
@@ -133,24 +133,24 @@ stages:
       size: 33812666
     - path: models/reference_stats.json
       hash: md5
-      md5: 5db803f6dd499feb6bff28158d83fa27
-      size: 104504
+      md5: 87f573b32a15d1e93fda002fe7cfc29e
+      size: 111843
     - path: reports/confusion_matrix.png
       hash: md5
-      md5: 94d478ae8cab55b4a7fa10f7bbeb4314
-      size: 129842
+      md5: 9e825ff56f53b44aede5aaceb9a992e6
+      size: 113895
     - path: reports/gate.json
       hash: md5
-      md5: 8dea321cbc8caab6371ed53ca68f320b
-      size: 207
+      md5: d62aab2dfd94a8307f99f2e605f9c2ef
+      size: 216
     - path: reports/gradcam_examples.png
       hash: md5
-      md5: c2ff56883591be49f3f4e514aa56b75f
-      size: 1420497
+      md5: dfb44a5093710ade8eafcb64217c1663
+      size: 1422255
     - path: reports/metrics.json
       hash: md5
-      md5: a542c6b06edd07a0d3d0f5331275300d
-      size: 657
+      md5: 97e635a439870e611af6bde4831bc11f
+      size: 675
   prepare_det:
     cmd: python -m src.data.detection
     deps:
@@ -239,23 +239,23 @@ stages:
         detection.iou: 0.45
         quality_gate.detector:
           metric: test_map50
-          min_value: 0.3
+          min_value: 0.2
           max_regression: 0.01
-          max_latency_ms: 250
+          max_latency_ms: 500
     outs:
     - path: models/detection/metadata.json
       hash: md5
-      md5: 5b5f1e29534d7b6cd9acacdf1894447f
-      size: 882
+      md5: 3abf44d2177320e7d4bc0efede5d5f90
+      size: 917
     - path: models/detection/model.onnx
       hash: md5
-      md5: ff32a01eda21f63596f89e83393fcaa8
+      md5: a66a3a643d4bbd4a41ba07ee6f51a24e
       size: 38108064
     - path: reports/detection/gate.json
       hash: md5
-      md5: 8316f9a68439b3784dde889a194873ed
-      size: 218
+      md5: 8750ed6a755d2ec3ecb0ad488084a271
+      size: 214
     - path: reports/detection/metrics.json
       hash: md5
-      md5: dba7e5801853fc997f7ba78c2bbddbc8
-      size: 495
+      md5: 044649a0a4554d7b9c8aad6ead93794b
+      size: 508

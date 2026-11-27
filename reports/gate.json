@@ -3,8 +3,8 @@
   "reasons": [
     "toutes les règles du quality gate sont respectées"
   ],
-  "candidate": 0.9304797583353519,
+  "candidate": 0.9291311441755731,
   "production": null,
-  "registered_version": 1,
+  "registered_version": 3,
   "model": "classifier"
 }
