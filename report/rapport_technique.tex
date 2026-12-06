@@ -1,133 +1,1419 @@
+% =====================================================================
+%  EcoTri : rapport technique
+%  Compilation : pdflatex (Overleaf par défaut) ou xelatex, deux passes.
+%     pdflatex rapport_technique.tex && pdflatex rapport_technique.tex
+%  Figures : report/figures/ (régénérer avec `python report/figures/make_figures.py`)
+% =====================================================================
 \documentclass[11pt,a4paper]{article}
-\usepackage[utf8]{inputenc}
-\usepackage[T1]{fontenc}
-\usepackage[french]{babel}
-\usepackage[margin=2.2cm]{geometry}
-\usepackage{graphicx,booktabs,hyperref,xcolor,listings,float,amsmath}
-\hypersetup{colorlinks=true,linkcolor=teal,urlcolor=teal}
-\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single}
-\graphicspath{{../reports/}}
 
-\title{\textbf{EcoTri} : tri intelligent des déchets par vision artificielle\\
-\large Industrialisation d'un classifieur CNN avec un cycle MLOps complet}
-\author{Membre 1 (Deep Learning) \and Membre 2 (MLOps) \and Membre 3 (Backend \& Ops) \and Membre 4 (Frontend) \\ Cycle Ingénieur IA \& Data Science -- TEK-UP \\ Enseignant : Haythem Ghazouani}
-\date{Année universitaire 2026--2027}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[english,french]{babel}
+\usepackage[margin=2.2cm,headheight=14pt]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{float}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,babel}
+\usepackage{hyperref}
+
+\definecolor{ecoteal}{HTML}{0F6E64}
+\definecolor{ecoblue}{HTML}{257DE0}
+\definecolor{ecogray}{HTML}{666666}
+\hypersetup{colorlinks=true,linkcolor=ecoteal,urlcolor=ecoteal,citecolor=ecoteal,
+  pdftitle={EcoTri : rapport technique},
+  pdfauthor={Achref Boukadi, Khaoula Blidi, Mohamed Seddik Yazidi, Siwar Zalfani}}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\addto\captionsfrench{\renewcommand{\tablename}{Tableau}}
+\newcommand{\titreen}[1]{\foreignlanguage{english}{\emph{#1}}}
+\renewcommand{\arraystretch}{1.15}
+\setlength{\emergencystretch}{3em}
+
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,rulecolor=\color{black!25},
+  columns=fullflexible,keepspaces=true,showstringspaces=false}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{ecogray}{EcoTri -- rapport technique}}
+\fancyhead[R]{\small\textcolor{ecogray}{\nouppercase{\leftmark}}}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
 
 \begin{document}
-\maketitle
+
+% =====================================================================
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\centering
+\includegraphics[width=4.2cm]{logo_tekup.png}\par
+\vspace{0.5cm}
+{\normalsize Cycle ingénieur -- Intelligence artificielle \& Data Science\par}
+\vspace{2.2cm}
+{\fontsize{34}{40}\selectfont\bfseries\color{ecoteal} EcoTri\par}
+\vspace{0.6cm}
+{\LARGE Tri intelligent des déchets par vision artificielle\par}
+\vspace{0.5cm}
+{\large Industrialisation d'un classifieur CNN et d'un détecteur YOLO\\
+avec un cycle de vie MLOps complet\par}
+\vspace{1.2cm}
+{\large\itshape Rapport technique -- Projet MLOps \& Deep Learning avancé\par}
+\vfill
+\begin{minipage}[t]{0.48\linewidth}
+\raggedright
+{\large\bfseries Réalisé par :\par}
+\vspace{0.25cm}
+{\large BOUKADI Achref\\
+BLIDI Khaoula\\
+YAZIDI Mohamed Seddik\\
+ZALFANI Siwar\par}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.42\linewidth}
+\raggedleft
+{\large\bfseries Encadré par :\par}
+\vspace{0.25cm}
+{\large Haythem Ghazouani\\
+Sonia Gharsalli\par}
+\end{minipage}
+\vspace{2cm}
+
+{\large\bfseries Année universitaire 2026--2027\par}
+\end{titlepage}
+\hypersetup{pageanchor=true}
+
+% =====================================================================
 \begin{abstract}
-% 5-6 lignes : problème, approche (ConvNeXt-T + Focal Loss + MixUp/CutMix), résultat clé
-% (F1-macro test = XX\%), gain INT8 (latence /2, taille /3), architecture déployée.
+\noindent
+EcoTri reconnaît un déchet ménager sur une photo et indique le bac de tri correspondant.
+Le système repose sur deux modèles : un \emph{classifieur} à 12 classes entraîné sur
+\emph{Garbage Classification} (15\,493 images après nettoyage) et un \emph{détecteur}
+YOLO11s à 7 classes de tri entraîné sur TACO (1\,500 photos, 4\,784 objets annotés).
+Le classifieur en production, un MobileNetV3-Large affiné, atteint un F1-macro de
+\textbf{0,952} sur le jeu de test (exactitude 96,4\,\%, top-2 99,2\,\%) et répond en
+6 à 10\,ms sur CPU au format ONNX. Il dépasse la recette ConvNeXt-T + Focal Loss +
+MixUp/CutMix (F1-macro 0,930), six fois plus lourde ; l'analyse montre que cet écart
+vient d'un affinage instable plutôt que de l'architecture. La quantification INT8
+statique dégradait fortement ConvNeXt-T (F1 de 0,33 à 0,84) ; la quantification
+dynamique des seules couches linéaires divise sa taille par 3,3 sans perte mesurable.
+Le détecteur atteint un mAP50 de 0,225 sur le test (0,140 pour la baseline YOLO11n).
+Autour de ces modèles, le projet met en place tout le cycle MLOps sans service SaaS :
+versioning des données (DVC + MinIO), pipeline reproductible en une commande, suivi et
+registre de modèles (MLflow), orchestration (Prefect), CI/CD/CT (GitHub Actions),
+environnements \emph{staging} et \emph{production} avec rollback, monitoring
+(Prometheus, Grafana, Alertmanager) et détection de dérive (Kolmogorov-Smirnov en ligne,
+Evidently hors ligne) qui déclenche le réentraînement.
+
+\medskip\noindent
+\textbf{Mots-clés :} vision par ordinateur, classification d'images, détection d'objets,
+MLOps, DVC, MLflow, Prefect, quantification ONNX, dérive des données, Grad-CAM.
 \end{abstract}
+
 \tableofcontents
 \newpage
 
+% =====================================================================
 \section{Introduction et problématique}
-% Enjeux du tri sélectif, erreurs de tri, intérêt d'un système automatique.
-% Objectif : classer 12 catégories et recommander le bac.
 
-\section{Données}
-\subsection{Jeu de données}
-% Garbage Classification (Kaggle, 12 classes, ~15 150 images). Tableau des effectifs par classe.
-\subsection{Nettoyage et prévention des fuites}
-% Images corrompues, doublons MD5 retirés AVANT le split (cf. data/processed/stats.json),
-% split stratifié 70/15/15, normalisation ImageNet fixe, augmentation sur le train uniquement.
-\subsection{Déséquilibre des classes}
-% Ratio max/min, justification de la Focal Loss et des poids de classe.
+\subsection{Contexte}
+Le tri à la source dépend d'une décision prise en quelques secondes par l'usager devant
+la poubelle : un pot en verre, une barquette, une pile ou un vieux t-shirt ne vont pas
+dans le même bac. Les consignes varient selon les matériaux et les erreurs se paient en
+aval : un flux souillé ou mal orienté peut perdre sa valeur de recyclage.
+Un assistant visuel, qui reconnaît l'objet sur une photo et indique le bac, réduit cette
+hésitation.
 
-\section{Modélisation}
-\subsection{Baseline : MobileNetV3-Large}
-\subsection{Modèle avancé : ConvNeXt-Tiny}
-% Transfer learning ImageNet, warm-up tête gelée (1 époque) puis fine-tuning complet,
-% AdamW + cosine, AMP.
-\subsection{Fonction de perte et régularisation}
-\begin{equation}
-  \mathcal{L}_{focal} = -\sum_{c} \alpha_c \, y_c \, (1-p_c)^{\gamma} \log p_c
-\end{equation}
-% MixUp / CutMix (cibles soft), RandAugment, RandomErasing.
+Passer d'un modèle de notebook à un service fiable pose cependant des problèmes
+d'ingénierie classiques \cite{sculley2015}. Les données évoluent, les modèles doivent
+être réentraînés, comparés et déployés sans régression, et il faut savoir à tout moment
+quelle version répond et sur quelles données elle a été entraînée. C'est l'objet du
+volet MLOps de ce projet.
 
-\section{Organisation de l'équipe}
-% Rôles (CONTRIBUTING.md), Git flow (main/develop/feat), revues croisées, planning par jalon.
-% Périmètre enrichi pour 4 : benchmark multi-architectures, déploiement cloud, Prometheus/Grafana + dérive.
+\subsection{Objectifs et critères de succès}
+Le tableau~\ref{tab:objectifs} fixe les critères mesurables. Ils sont inscrits dans
+\texttt{params.yaml} (section \texttt{quality\_gate}) et vérifiés automatiquement avant
+toute promotion d'un modèle (section~\ref{sec:gate}).
 
-\section{Résultats expérimentaux}
-\subsection{Benchmark multi-architectures}
-% Protocole : même split, seed, budget d'époques, loss et augmentations pour les 4 modèles.
 \begin{table}[H]\centering\small
-\caption{Benchmark (test set, IC 95 \% bootstrap, McNemar vs meilleur modèle)}
-\begin{tabular}{lrcrrrr}\toprule
-Modèle & Params & F1-macro [IC 95 \%] & Top-2 & Lat. INT8 (ms) & INT8 (Mo) & $p$ McNemar \\\midrule
-MobileNetV3-L (baseline) & 5.5M & -- & -- & -- & -- & -- \\
-ResNet-50 & 25.6M & -- & -- & -- & -- & -- \\
-EfficientNetV2-S & 24M & -- & -- & -- & -- & -- \\
-ConvNeXt-T & 27.8M & -- & -- & -- & -- & réf. \\\bottomrule
-\end{tabular}\end{table}
+\caption{Objectifs et critères de succès}\label{tab:objectifs}
+\begin{tabularx}{\linewidth}{LLl}
+\toprule
+\textbf{Objectif} & \textbf{Indicateur} & \textbf{Seuil}\\
+\midrule
+Classer un objet (12 classes) et recommander le bac & F1-macro test du fichier ONNX servi & $\geq$ 0,85\\
+Localiser plusieurs déchets sur une photo & mAP50 test & $\geq$ 0,20\\
+Répondre en temps interactif (CPU, batch 1) & latence classifieur / détecteur & $\leq$ 150 / 500 ms\\
+Ne jamais dégrader la production & écart à la version \texttt{@production} & $\leq$ 0,005 F1 / 0,01 mAP\\
+Reproductibilité & pipeline complet relancé en une commande & \texttt{dvc repro}\\
+Exploitation & monitoring, dérive, réentraînement, rollback & automatisés\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le F1-macro est la métrique principale du classifieur : la classe \emph{clothes}
+représente 34\,\% du jeu d'entraînement, si bien que l'exactitude récompenserait un
+modèle qui néglige les classes rares. Le F1-macro donne le même poids à chaque classe.
+
+\subsection{Organisation du rapport}
+La section~\ref{sec:donnees} décrit les données et leur préparation, la
+section~\ref{sec:modelisation} les modèles, la section~\ref{sec:resultats} les résultats
+expérimentaux. Les sections~\ref{sec:mlops} à~\ref{sec:monitoring} présentent la chaîne
+MLOps, le service et le monitoring. Les sections~\ref{sec:equipe} et~\ref{sec:limites}
+traitent de l'organisation de l'équipe et des limites du travail.
+
+% =====================================================================
+\section{Données}\label{sec:donnees}
+
+\subsection{Classification : Garbage Classification}
+Le jeu \emph{Garbage Classification} (Kaggle \cite{garbagedata}) contient 15\,515 images
+réparties en 12 dossiers-classes. Les images proviennent du web : un seul objet par
+image, souvent sur fond uni. Leurs tailles varient (médiane 400\,$\times$\,384 pixels,
+minimum 51 pixels de large sur un échantillon de 2\,000 images). La
+figure~\ref{fig:classes} montre le déséquilibre : le rapport entre la classe la plus
+fréquente (\emph{clothes}, 3\,727 images d'entraînement) et la plus rare
+(\emph{brown-glass}, 425) vaut 8,8.
 
 \begin{figure}[H]\centering
-\includegraphics[width=0.48\linewidth]{benchmark/f1_ci.png}\hfill
-\includegraphics[width=0.48\linewidth]{benchmark/pareto.png}
-\caption{F1-macro avec IC 95 \% et compromis précision / latence INT8}
+\includegraphics[width=0.78\linewidth]{class_distribution.png}
+\caption{Répartition des classes dans le jeu d'entraînement après nettoyage}\label{fig:classes}
 \end{figure}
 
-\subsection{Études d'ablation}
-\begin{table}[H]\centering
-\caption{Ablations sur ConvNeXt-T}
-\begin{tabular}{lcc}\toprule
-Configuration & F1-macro & Rappel classe minoritaire \\\midrule
-CE, sans MixUp/CutMix & -- & -- \\
-CE pondérée + MixUp/CutMix & -- & -- \\
-Focal ($\gamma=2$) + MixUp/CutMix (final) & -- & -- \\\bottomrule
-\end{tabular}\end{table}
+Chaque classe est associée à un bac de tri (tableau~\ref{tab:bacs}). Plusieurs classes
+partagent un même bac, ce qui compte dans l'analyse des erreurs
+(section~\ref{sec:parclasse}).
 
+\begin{table}[H]\centering\small
+\caption{Correspondance classe $\rightarrow$ bac de tri}\label{tab:bacs}
+\begin{tabular}{ll}
+\toprule
+\textbf{Classes} & \textbf{Bac recommandé}\\
+\midrule
+metal, plastic & Bac jaune (emballages)\\
+paper, cardboard & Bac papier / carton\\
+brown-glass, green-glass, white-glass & Conteneur verre\\
+clothes, shoes & Borne textile\\
+biological & Compost / biodéchets\\
+battery & Point de collecte piles\\
+trash & Ordures ménagères\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Nettoyage et prévention des fuites}
+L'étape DVC \texttt{prepare} (\texttt{src/\allowbreak{}data/\allowbreak{}dataset.py}) produit des découpages
+reproductibles (graine 42). Le tableau~\ref{tab:nettoyage} résume son effet.
+
+\begin{table}[H]\centering\small
+\caption{Effet de l'étape \texttt{prepare} (\texttt{data/\allowbreak{}processed/\allowbreak{}stats.json})}\label{tab:nettoyage}
+\begin{tabular}{lr}
+\toprule
+\textbf{Étape} & \textbf{Images}\\
+\midrule
+Images brutes & 15\,515\\
+Images corrompues retirées & 0\\
+Conflits d'étiquettes retirés (même empreinte MD5, classes différentes) & $-$6\\
+Doublons exacts retirés (empreinte MD5) & $-$16\\
+\textbf{Images propres} & \textbf{15\,493}\\
+\midrule
+Entraînement / validation / test (70 / 15 / 15, stratifié) & 10\,845 / 2\,324 / 2\,324\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Plusieurs règles empêchent les fuites d'information du test vers l'entraînement :
+\begin{itemize}
+  \item les doublons sont retirés \emph{avant} le découpage ; sinon, une même image
+        pourrait se trouver à la fois en entraînement et en test ;
+  \item la normalisation utilise les statistiques fixes d'ImageNet, jamais des
+        statistiques calculées sur nos données ;
+  \item l'augmentation n'est appliquée qu'à l'entraînement ;
+  \item la sélection du meilleur checkpoint et la calibration de la quantification
+        utilisent la validation ; la validation croisée n'utilise que
+        entraînement + validation ;
+  \item le test ne sert qu'à l'évaluation finale et au quality gate ;
+  \item le module \texttt{src/\allowbreak{}data/\allowbreak{}validation.py} vérifie les découpages produits
+        (aucune erreur ni avertissement sur la version courante).
+\end{itemize}
+
+\subsection{Biais d'acquisition}\label{sec:biais}
+L'analyse exploratoire (\texttt{notebooks/\allowbreak{}01\_eda.ipynb}) calcule pour chaque image des
+descripteurs simples, les mêmes que ceux que l'API surveille en production
+(section~\ref{sec:derive}). Leurs moyennes diffèrent fortement d'une classe à l'autre
+(tableau~\ref{tab:biais}).
+
+\begin{table}[H]\centering\small
+\caption{Descripteurs d'image moyens par classe (échantillon de 600 images)}\label{tab:biais}
+\begin{tabular}{lrrr@{\hspace{2em}}lrrr}
+\toprule
+\textbf{Classe} & \textbf{Lum.} & \textbf{Sat.} & \textbf{Net.} &
+\textbf{Classe} & \textbf{Lum.} & \textbf{Sat.} & \textbf{Net.}\\
+\midrule
+battery     & 0,755 & 0,087 & 14,4 & metal       & 0,680 & 0,125 &  8,8\\
+biological  & 0,558 & 0,395 &  7,2 & paper       & 0,633 & 0,168 & 20,5\\
+brown-glass & 0,695 & 0,239 &  6,5 & plastic     & 0,703 & 0,186 &  6,7\\
+cardboard   & 0,675 & 0,247 &  9,5 & shoes       & 0,648 & 0,172 &  9,7\\
+clothes     & 0,498 & 0,270 &  9,5 & trash       & 0,868 & 0,083 &  3,5\\
+green-glass & 0,701 & 0,288 &  6,2 & white-glass & 0,783 & 0,090 &  4,6\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Les images \emph{trash} sont nettement plus claires et plus floues que les autres, les
+images \emph{paper} beaucoup plus nettes. Ces écarts tiennent aux conditions de prise de
+vue, pas au matériau. Un modèle peut donc s'appuyer sur ces indices photographiques
+plutôt que sur l'objet : c'est un risque de \og raccourci \fg{} qui gonfle les scores sur
+ce jeu et qui se paiera sur des photos réelles. Nous y revenons dans les limites
+(section~\ref{sec:limites}).
+
+\subsection{Détection : TACO}
+Pour la détection multi-objets, nous utilisons TACO \cite{taco} : 1\,500 photos prises
+en situation réelle, 4\,784 boîtes annotées au format COCO (3,19 objets par image en
+moyenne). Les 60 catégories TACO, regroupées en 28 supercatégories, sont ramenées à
+7 classes de tri par \texttt{configs/\allowbreak{}detection\_classes.yaml}. Des exceptions au niveau
+catégorie priment sur la supercatégorie : par exemple \emph{Glass bottle} $\rightarrow$
+\texttt{glass} et \emph{Drink can} $\rightarrow$ \texttt{metal}.
+L'étape \texttt{prepare\_det} corrige l'orientation EXIF, ré-enregistre les images avec
+un côté maximal de 1\,024 pixels, convertit les annotations au format YOLO et découpe par
+image (1\,050 / 225 / 225).
+
+\begin{table}[H]\centering\small
+\caption{Nombre de boîtes par classe et par découpage (TACO)}\label{tab:taco}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Classe} & \textbf{Train} & \textbf{Val} & \textbf{Test}\\
+\midrule
+plastic & 1\,516 & 300 & 320\\
+other & 1\,012 & 136 & 197\\
+metal & 396 & 77 & 71\\
+paper\_cardboard & 339 & 81 & 75\\
+glass & 133 & 24 & 97\\
+organic & 6 & 1 & 1\\
+battery & 2 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le déséquilibre est extrême (tableau~\ref{tab:taco}) : \texttt{organic} et
+\texttt{battery} ont trop peu d'exemples pour être apprises. Les objets sont souvent
+petits par rapport à l'image, d'où une résolution d'entrée élevée pour le détecteur.
+
+\subsection{Versioning des données}
+Les deux jeux bruts sont suivis par DVC (\texttt{data/\allowbreak{}raw/\allowbreak{}garbage\_classification.dvc},
+\texttt{data/\allowbreak{}raw/\allowbreak{}taco.dvc}) ; Git ne contient que leurs empreintes. Les fichiers sont
+stockés dans un bucket MinIO (S3 auto-hébergé), avec un remote local de secours. Les
+sorties des étapes (\texttt{data/\allowbreak{}processed}, modèles) sont aussi versionnées par DVC et
+leurs empreintes sont figées dans \texttt{dvc.lock} (section~\ref{sec:dvc}).
+
+% =====================================================================
+\section{Modélisation}\label{sec:modelisation}
+
+\subsection{Prétraitement et augmentation}
+Les images sont ramenées à 224\,$\times$\,224 pixels. En évaluation : redimensionnement
+à 256 pixels puis recadrage central. En entraînement :
+\texttt{RandomResizedCrop} (échelle 0,6 à 1), retournements horizontal ($p=0{,}5$) et
+vertical ($p=0{,}2$), RandAugment \cite{randaugment} (2 opérations, magnitude 9), puis
+normalisation ImageNet et \texttt{RandomErasing} ($p=0{,}2$).
+
+\subsection{Protocole d'entraînement}
+Les réseaux viennent de la bibliothèque \texttt{timm} \cite{timm}, pré-entraînés sur
+ImageNet ; la tête est remplacée par une couche à 12 sorties (dropout 0,2). Le script
+\texttt{src/\allowbreak{}models/\allowbreak{}train.py} applique le même protocole à toutes les architectures :
+\begin{itemize}
+  \item optimiseur AdamW (taux d'apprentissage $3\cdot10^{-4}$, \emph{weight decay}
+        0,05), décroissance cosinus, lots de 32 images, précision mixte sur GPU ;
+  \item \emph{warm-up} : pendant la première époque, seule la tête est entraînée
+        (réseau gelé) ; ensuite, tout le réseau est affiné ;
+  \item arrêt anticipé après 4 époques sans amélioration du F1-macro de validation ;
+        le checkpoint conservé est celui du meilleur F1-macro de validation ;
+  \item paramètres, métriques par époque et artefacts enregistrés dans MLflow.
+\end{itemize}
+
+\subsection{Fonctions de perte}
+Trois pertes sont disponibles (\texttt{src/\allowbreak{}models/\allowbreak{}losses.py}) : l'entropie croisée (CE),
+l'entropie croisée pondérée et la Focal Loss \cite{focal}. Pour $N$ exemples et $K$
+classes, avec $p_{i,c}$ la probabilité prédite et $y_{i,c}$ la cible :
+\begin{equation}
+  \mathcal{L}_{\text{focal}} = -\frac{1}{N}\sum_{i=1}^{N}\sum_{c=1}^{K}
+  \alpha_c \, y_{i,c}\,(1-p_{i,c})^{\gamma}\,\log p_{i,c},
+  \qquad \gamma = 2 .
+\end{equation}
+Le facteur $(1-p_{i,c})^{\gamma}$ réduit le poids des exemples déjà bien classés. Les
+poids $\alpha_c$ sont inversement proportionnels aux effectifs $n_c$, puis normalisés à
+une moyenne de 1 :
+\begin{equation}
+  w_c = \frac{\sum_k n_k}{K\,n_c}, \qquad \alpha_c = \frac{w_c}{\frac{1}{K}\sum_k w_k}.
+\end{equation}
+La formulation accepte des cibles « souples », ce qui la rend compatible avec MixUp
+\cite{mixup} et CutMix \cite{cutmix}. Avec une probabilité de 0,5 par lot, l'un des deux
+mélanges est appliqué :
+\begin{equation}
+  \tilde{x} = \lambda x_i + (1-\lambda)\,x_j, \qquad
+  \tilde{y} = \lambda y_i + (1-\lambda)\,y_j, \qquad \lambda \sim \mathrm{Beta}(1,1).
+\end{equation}
+Pour CutMix, $\tilde{x}$ est obtenu en collant un rectangle de $x_j$ dans $x_i$, et
+$\lambda$ est la part de surface conservée.
+
+\subsection{Baseline à représentations figées et validation croisée}
+Pour disposer d'une référence peu coûteuse et mesurer la variance due au découpage,
+l'étape \texttt{cross\_validate} extrait les représentations d'un MobileNetV3-Large
+pré-entraîné (sans affinage) et entraîne une régression logistique ($C=1$). La validation
+croisée stratifiée en 5 plis porte sur un sous-échantillon de 250 images par classe
+(3\,000 images) tiré de entraînement + validation ; le test n'est pas utilisé.
+
+\subsection{Configurations comparées}
+Deux recettes complètes ont été entraînées (tableau~\ref{tab:configs}). La recette A a
+tourné sur GPU avec le notebook \texttt{notebooks/\allowbreak{}train\_kaggle\_run.ipynb} ;
+la recette B a été entraînée sur le CPU d'un poste local, ce qui explique son budget
+réduit à 5 époques (environ 1,7 heure). Le matériel et le commit Git de chaque essai sont
+enregistrés automatiquement par MLflow (section~\ref{sec:mlflow}).
+
+\begin{table}[H]\centering\small
+\caption{Recettes d'entraînement comparées}\label{tab:configs}
+\begin{tabularx}{\linewidth}{lLL}
+\toprule
+ & \textbf{A : ConvNeXt-T \cite{convnext}} & \textbf{B : MobileNetV3-Large \cite{mobilenetv3}}\\
+\midrule
+Paramètres & 27,8 M & 4,2 M\\
+Perte & Focal ($\gamma=2$, $\alpha_c$ pondérés) & entropie croisée\\
+MixUp / CutMix & oui ($p=0{,}5$) & non\\
+Époques maximum & 15 & 5\\
+Matériel & GPU NVIDIA T4 (Kaggle) & CPU (poste local)\\
+Run MLflow & \texttt{convnext\_tiny-focal} & \texttt{baseline-mobilenetv3-ce}\\
+Autres réglages & \multicolumn{2}{l}{identiques (augmentation, AdamW, warm-up, arrêt anticipé)}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Détecteur YOLO11}
+Le détecteur part de YOLO11 \cite{yolo11} pré-entraîné sur COCO. Une première baseline
+YOLO11n à 640 pixels a été remplacée par YOLO11s à 960 pixels, plus adapté aux petits
+objets de TACO (150 époques au plus, lots de 8, arrêt anticipé après 30 époques sans
+progrès). Pour le service, le modèle est exporté en ONNX. Le prétraitement
+(\emph{letterbox}), le décodage des sorties et la suppression des non-maxima (seuil de
+confiance 0,25, IoU 0,45) sont réimplémentés en NumPy (\texttt{src/\allowbreak{}utils/\allowbreak{}yolo.py}).
+L'image Docker de l'API n'embarque ainsi ni PyTorch ni Ultralytics. L'étape
+\texttt{evaluate\_det} vérifie la parité avec Ultralytics : sur le test, l'écart moyen
+est de 0,3 objet détecté par image.
+
+% =====================================================================
+\section{Résultats expérimentaux}\label{sec:resultats}
+
+\subsection{Baseline et validation croisée}
+\begin{table}[H]\centering\small
+\caption{Validation croisée stratifiée en 5 plis de la baseline (représentations figées + régression logistique)}\label{tab:cv}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Pli} & 0 & 1 & 2 & 3 & 4 & \textbf{Moyenne $\pm$ écart-type}\\
+\midrule
+F1-macro & 0,932 & 0,927 & 0,927 & 0,941 & 0,919 & \textbf{0,929 $\pm$ 0,008}\\
+Exactitude & 0,932 & 0,927 & 0,927 & 0,942 & 0,920 & 0,929 $\pm$ 0,008\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sans aucun affinage, les représentations ImageNet séparent déjà linéairement les classes
+avec un F1-macro de 0,93 (tableau~\ref{tab:cv}). C'est le niveau que tout modèle affiné
+doit dépasser. L'écart-type entre plis (0,008) donne un ordre de grandeur de la
+variabilité due au découpage : un écart inférieur à deux écarts-types (environ 1,6 point)
+entre deux modèles évalués sur un seul découpage doit être interprété avec prudence.
+
+\subsection{Comparaison des classifieurs}\label{sec:comparaison}
+\begin{table}[H]\centering\small
+\caption{Comparaison des deux recettes (latences : ONNX Runtime, CPU, batch 1, moyenne de 50 inférences)}\label{tab:comparaison}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Métrique} & \textbf{A : ConvNeXt-T} & \textbf{B : MobileNetV3-L}\\
+\midrule
+F1-macro validation (ONNX FP32) & 0,920 & 0,951\\
+Exactitude test & 0,953 & \textbf{0,964}\\
+F1-macro test & 0,930 & \textbf{0,952}\\
+Top-2 test & 0,982 & \textbf{0,992}\\
+\midrule
+Taille ONNX FP32 / INT8 (Mo) & 111,4 / 33,8 & \textbf{16,9 / 16,8}\\
+Latence ONNX FP32 / INT8 (ms) & 33,7 / 22,5 & \textbf{6,0} / 10,0\\
+F1-macro test du fichier servi & 0,929 (INT8) & \textbf{0,952} (INT8)\\
+\midrule
+Version du registre MLflow & v3 & v4 (\texttt{@production})\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La recette B l'emporte sur toutes les métriques (tableau~\ref{tab:comparaison}) :
++2,2 points de F1-macro, 6,6 fois moins de paramètres et une inférence FP32 5,6 fois plus
+rapide. Elle a été promue en production.
+
+Ce résultat ne signifie pas que MobileNetV3 est intrinsèquement supérieur à ConvNeXt-T.
+Les historiques d'entraînement enregistrés dans MLflow (tableau~\ref{tab:convnext} et
+figure~\ref{fig:mlflowval}) montrent deux dynamiques opposées.
+\begin{itemize}
+  \item \textbf{ConvNeXt-T} atteint son meilleur F1-macro de validation à l'époque 0,
+        c'est-à-dire à la fin du warm-up, réseau gelé. Dès que tout le réseau est affiné,
+        le F1-macro chute de 7,5 points et la perte de validation passe de 0,091 à 0,163 ;
+        l'arrêt anticipé intervient après l'époque 4. Le modèle évalué est donc, en
+        pratique, une tête linéaire entraînée sur des représentations ImageNet figées. Son
+        score (0,930) est d'ailleurs identique à celui de la baseline de la validation
+        croisée (0,929).
+  \item \textbf{MobileNetV3} n'atteint que 0,380 après le warm-up : en une époque, la tête
+        seule n'a pas encore convergé. L'affinage complet le fait ensuite progresser à
+        chaque époque, jusqu'à 0,951. Sa meilleure époque est la dernière : le budget de
+        5 époques limite probablement son score.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\caption{Historiques d'entraînement des deux recettes (validation, extraits de MLflow)}\label{tab:convnext}
+\begin{tabular}{rlrrrr}
+\toprule
+ & & \multicolumn{2}{c}{\textbf{A : ConvNeXt-T}} & \multicolumn{2}{c}{\textbf{B : MobileNetV3-L}}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+\textbf{Époque} & \textbf{Phase} & \textbf{Perte} & \textbf{F1-macro} & \textbf{Perte} & \textbf{F1-macro}\\
+\midrule
+0 & warm-up (réseau gelé) & 0,091 & \textbf{0,920} & 1,724 & 0,380\\
+1 & affinage complet & 0,163 & 0,845 & 0,225 & 0,914\\
+2 & affinage complet & 0,137 & 0,872 & 0,164 & 0,934\\
+3 & affinage complet & 0,166 & 0,861 & 0,142 & 0,942\\
+4 & affinage complet & 0,115 & 0,897 & 0,129 & \textbf{0,951}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+L'explication la plus probable est un taux d'apprentissage trop élevé pour les poids
+pré-entraînés : $3\cdot10^{-4}$ est appliqué uniformément à la tête et au réseau. À cela
+s'ajoute une régularisation cumulée forte (RandAugment, MixUp/CutMix et Focal Loss) qui
+ralentit la convergence sur un budget de 15 époques. Les deux recettes diffèrent aussi
+par la perte, le mélange d'images et le nombre d'époques : la comparaison porte sur deux
+recettes, pas sur deux architectures. Le protocole qui isole chaque facteur est
+implémenté mais n'a pas encore été exécuté (section~\ref{sec:limites}).
+
+\subsection{Analyse par classe}\label{sec:parclasse}
+\begin{figure}[H]\centering
+\includegraphics[width=0.78\linewidth]{per_class_f1.png}
+\caption{F1 par classe du modèle en production sur le jeu de test (2\,324 images)}\label{fig:f1classe}
+\end{figure}
 
 \begin{figure}[H]\centering
-\includegraphics[width=0.75\linewidth]{confusion_matrix.png}
-\caption{Matrice de confusion normalisée (test)}
+\includegraphics[width=0.78\linewidth]{confusion_matrix.png}
+\caption{Matrice de confusion normalisée par ligne (jeu de test, modèle en production)}\label{fig:confusion}
 \end{figure}
-% Analyse critique : confusions verre brun/vert/blanc, papier/carton ; classes faibles.
 
-\subsection{Explicabilité Grad-CAM}
+Les figures~\ref{fig:f1classe} et~\ref{fig:confusion} appellent quatre remarques.
+\begin{itemize}
+  \item \textbf{Les emballages sont les plus difficiles.} \emph{plastic} (F1 0,888) et
+        \emph{metal} (0,899) sont les deux classes les plus faibles ; 6\,\% des objets
+        métalliques sont classés \emph{plastic}. Les canettes, couvercles et barquettes
+        ont des formes et des reflets voisins.
+  \item \textbf{Les trois verres sont bien séparés} (rappels de 0,96 à 1,00) : la couleur
+        suffit à les distinguer sur ces images.
+  \item \textbf{Beaucoup d'erreurs sont sans conséquence pour l'usager.} Les confusions
+        \emph{metal}~$\leftrightarrow$~\emph{plastic}, \emph{paper}~$\rightarrow$~\emph{cardboard}
+        (3\,\%) ou entre deux verres mènent au même bac (tableau~\ref{tab:bacs}). Le taux
+        d'erreur sur le bac recommandé est donc inférieur au taux d'erreur sur la
+        classe. Les erreurs qui changent de bac, comme \emph{plastic}~$\rightarrow$~\emph{white-glass}
+        (3\,\%), sont celles à réduire en priorité.
+  \item \textbf{L'exactitude est flattée par la classe majoritaire.} \emph{clothes}
+        (798 images de test, F1 0,991) tire l'exactitude (0,964) au-dessus du F1-macro
+        (0,952).
+\end{itemize}
+
+\subsection{Explicabilité : Grad-CAM et localisation faiblement supervisée}\label{sec:gradcam}
+Grad-CAM \cite{gradcam} pondère les cartes d'activation de la dernière couche
+convolutive par le gradient du score de la classe prédite. La carte obtenue montre les
+zones de l'image qui ont le plus pesé dans la décision (figure~\ref{fig:gradcam}).
+Nous en tirons une localisation sans annotation de boîtes : la carte est ramenée à
+224 pixels, puis la boîte englobe les pixels dont l'activation dépasse 50\,\% du maximum.
+
 \begin{figure}[H]\centering
 \includegraphics[width=\linewidth]{gradcam_examples.png}
-\caption{Cartes Grad-CAM sur des exemples de test}
+\caption{Cartes Grad-CAM et boîtes dérivées sur des images de test (une par classe)}\label{fig:gradcam}
 \end{figure}
 
-\subsection{Localisation faiblement supervisée}
-% Boîte englobante dérivée de la carte Grad-CAM (seuil 50 \% du maximum), rendue dans un canvas
-% avec une couleur par classe. Limites : une seule boîte, résolution 7x7 de la carte à 224 px.
+Dans la plupart des cas, l'attention se porte sur l'objet : corps des bouteilles,
+connecteur de la batterie, fond du verre. Deux limites apparaissent. Sur l'exemple
+\emph{metal}, une partie de l'attention se porte sur le texte imprimé de l'emballage
+(« Aluminum foil »), signe que le modèle peut lire des indices textuels plutôt que le
+matériau. Par ailleurs, la carte est de faible résolution (7\,$\times$\,7 avant
+agrandissement) et ne produit qu'une boîte, souvent trop large (exemple \emph{clothes}).
+C'est la raison d'être du détecteur YOLO pour les scènes à plusieurs objets.
 
-\subsection{Optimisation pour l'inférence}
-% Dynamique (MatMul/Gemm seulement) vs statique QDQ per-channel calibrée sur la validation :
-% la dynamique est sans effet sur un CNN pur (ResNet : 44.7 -> 44.7 Mo), la statique divise par 4.
-\begin{table}[H]\centering
-\caption{ONNX FP32 vs FP16 vs INT8 statique (CPU, batch 1)}
-\begin{tabular}{lccc}\toprule
-Format & Taille (Mo) & Latence (ms) & F1-macro test \\\midrule
-ONNX FP32 & -- & -- & -- \\
-ONNX FP16 & -- & -- & -- \\
-ONNX INT8 statique QDQ & -- & -- & -- \\\bottomrule
-\end{tabular}\end{table}
+Côté service, Grad-CAM a besoin du checkpoint PyTorch : les routes
+\texttt{/\allowbreak{}predict/\allowbreak{}visualize} et \texttt{/\allowbreak{}predict/\allowbreak{}explain} ne sont actives que si les
+dépendances optionnelles (\texttt{backend/\allowbreak{}requirements-\allowbreak{}gradcam.txt}) sont installées.
+La route \texttt{/\allowbreak{}predict} n'utilise que ONNX Runtime.
 
-\section{Cycle MLOps}
-\subsection{Versioning DVC} % dvc.yaml (prepare/train/evaluate), remote MinIO (S3) auto-hébergé, dvc exp
-\subsection{Tracking MLflow et Model Registry} % captures UI, alias staging/production
-\subsection{Conteneurisation} % multi-stage, volume models/, healthchecks
-\subsection{CI/CD GitHub Actions} % capture des workflows au vert
-\subsection{Monitoring Prometheus / Grafana}
-% Métriques exposées (/metrics), dashboard provisionné, 6 règles d'alerte (capture Grafana).
-\subsection{Détection de dérive des données}
-% KS fenêtre glissante vs référence train, Bonferroni, TVD des prédictions, expérience simulate_drift.py.
-\subsection{Déploiement cloud}
-% VM, Caddy HTTPS, GHCR, workflow CD, smoke test, rollback.
+\subsection{Optimisation pour l'inférence}\label{sec:quantif}
+L'étape \texttt{evaluate} exporte le modèle en ONNX, vérifie l'égalité des sorties avec
+PyTorch (écart absolu maximal $1{,}5\cdot10^{-6}$), puis essaie plusieurs variantes de
+quantification INT8. Une variante n'est retenue que si elle perd au plus 0,01 de F1-macro
+sur la validation (calibration sur 128 images de validation, jamais du test).
 
-\section{Architecture logicielle}
-\subsection{API FastAPI} % endpoints, Pydantic, codes HTTP, ONNX vs PyTorch pour Grad-CAM
-\subsection{Frontend React} % captures : upload, galerie, webcam, Grad-CAM, latences
+\begin{table}[H]\centering\small
+\caption{Variantes de quantification essayées (F1-macro de validation ; la référence FP32 est celle de chaque exécution de l'étape \texttt{evaluate})}\label{tab:quantif}
+\begin{tabular}{llrrl}
+\toprule
+\textbf{Modèle} & \textbf{Variante INT8} & \textbf{INT8} & \textbf{FP32} & \textbf{Décision}\\
+\midrule
+\multirow{4}{*}{ConvNeXt-T} & statique QDQ, toutes les opérations & 0,332 & 0,915 & rejetée\\
+ & statique QDQ, Conv + MatMul & 0,836 & 0,915 & rejetée\\
+ & statique QDQ, Conv + MatMul (percentile) & 0,844 & 0,915 & rejetée\\
+ & dynamique, MatMul/Gemm seulement & 0,920 & 0,920 & \textbf{retenue}\\
+\midrule
+MobileNetV3-L & dynamique, MatMul/Gemm seulement & 0,951 & 0,951 & retenue\\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\section{Limites et perspectives}
-% Images web-scrapées (biais : vêtements propres), détection multi-objets (YOLO),
-% déploiement edge (Raspberry Pi), monitoring de dérive.
+Les résultats du tableau~\ref{tab:quantif} s'expliquent par la structure des deux
+réseaux.
+\begin{itemize}
+  \item \textbf{ConvNeXt-T.} Chaque bloc enchaîne une convolution en profondeur, une
+        LayerNorm et un MLP à deux couches linéaires, qui concentrent l'essentiel des
+        poids. Les activations après LayerNorm et GELU contiennent des valeurs extrêmes
+        qu'une échelle de quantification unique par tenseur représente mal : la
+        quantification statique s'effondre. La quantification dynamique des seules
+        couches linéaires (poids en INT8, activations quantifiées à la volée) évite ce
+        problème. Taille 111,4 $\rightarrow$ 33,8 Mo (divisée par 3,3), latence
+        33,7 $\rightarrow$ 22,5 ms ($-$33\,\%), F1-macro test 0,929 contre 0,929 en FP32.
+  \item \textbf{MobileNetV3-L.} Presque tous les poids sont dans des convolutions ; la
+        seule couche linéaire est la tête. La quantification dynamique ne change presque
+        rien à la taille (16,9 $\rightarrow$ 16,8 Mo). Les opérations de
+        quantification/déquantification ajoutées ralentissent même l'inférence
+        (6,0 $\rightarrow$ 10,0 ms).
+\end{itemize}
+La règle de sélection actuelle accepte l'INT8 dès que la perte de F1 est tolérable, sans
+comparer les latences. Pour MobileNetV3, le fichier servi est donc plus lent que le FP32
+à précision égale. Les deux restent très loin du budget de 150 ms, mais la règle devrait
+retenir la variante la plus rapide parmi celles qui respectent la tolérance.
 
+\subsection{Détection d'objets}
+\begin{table}[H]\centering\small
+\caption{Détecteurs évalués sur le test TACO (225 images)}\label{tab:yolo}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Modèle} & \textbf{mAP50} & \textbf{mAP50-95} & \textbf{Préc.} & \textbf{Rappel} & \textbf{ONNX} & \textbf{Latence}\\
+\midrule
+YOLO11n, 640 px (baseline) & 0,140 & -- & -- & -- & -- & --\\
+YOLO11s, 960 px (production) & \textbf{0,225} & 0,154 & 0,504 & 0,232 & 38,1 Mo & 185 ms\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.8\linewidth]{yolo_training.png}
+\caption{Évolution du mAP de validation pendant l'entraînement de YOLO11s (38 minutes sur un GPU T4)}\label{fig:yolo}
+\end{figure}
+
+Passer à YOLO11s à 960 pixels augmente le mAP50 de 61\,\% par rapport à la baseline
+(tableau~\ref{tab:yolo}). L'apprentissage plafonne vers l'époque 39 (mAP50 de validation
+0,278) ; l'arrêt anticipé intervient à l'époque 69 (figure~\ref{fig:yolo}). L'écart entre
+validation (0,278) et test (0,225) vient en partie de la sélection de l'époque sur la
+validation, qui rend son score optimiste.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.8\linewidth]{detection_per_class.png}
+\caption{mAP50-95 par classe sur le test (nombre de boîtes de test entre parenthèses)}\label{fig:yoloclasse}
+\end{figure}
+
+Le détecteur reste faible, surtout en rappel (0,232) : il manque trois objets sur quatre.
+La figure~\ref{fig:yoloclasse} montre pourquoi. Les classes bien représentées
+(\texttt{plastic}, \texttt{metal}) obtiennent les meilleurs scores. \texttt{glass}
+échoue malgré 97 boîtes de test : il n'y a que 133 boîtes d'entraînement, et les objets
+sont transparents ou cassés. \texttt{other} regroupe des objets très hétérogènes
+(mégots, polystyrène, déchets non identifiés). \texttt{organic} et \texttt{battery} ne
+sont pas apprenables avec 6 et 2 exemples.
+
+Le seuil du quality gate du détecteur a été abaissé de 0,30 (cahier des charges initial)
+à 0,20, et le budget de latence relevé de 250 à 500 ms, après mesure des baselines. Le
+nouveau seuil impose de battre nettement la baseline YOLO11n (0,140). Le budget de
+latence correspond à un usage à la demande, pas en flux vidéo. Il s'agit toutefois d'un
+ajustement \emph{a posteriori} des critères, que nous signalons comme tel. Le registre
+MLflow en garde la trace : la version 1 du détecteur, enregistrée sous l'ancien seuil,
+porte le tag \texttt{quality\_gate: failed} ; la version 2, issue du même run, l'a passé
+sous le nouveau seuil (figure~\ref{fig:mlflowdet}).
+
+\subsection{Quality gate et registre de modèles}\label{sec:gate}
+Un modèle candidat de métrique $m$ et de latence $t$ n'est enregistré comme candidat à
+la production que si
+\begin{equation}
+  m \geq m_{\min}
+  \quad\wedge\quad
+  m \geq m_{\text{prod}} - \delta
+  \quad\wedge\quad
+  t \leq t_{\max},
+\end{equation}
+où $m_{\text{prod}}$ est la métrique de la version pointée par l'alias
+\texttt{@production} et $\delta$ la tolérance de régression
+(tableau~\ref{tab:objectifs}). Pour le classifieur, $m$ est le F1-macro du fichier ONNX
+\emph{réellement servi} (INT8 ou FP32) et non celui du modèle PyTorch : la décision porte
+sur l'artefact déployé. Le tableau~\ref{tab:registre} retrace les versions successives.
+
+\begin{table}[H]\centering\small
+\caption{Versions du registre MLflow et décisions du quality gate (tags \texttt{quality\_gate}, \texttt{promoted\_*} et alias lus dans le registre)}\label{tab:registre}
+\begin{tabularx}{\linewidth}{llLrP{3.6cm}}
+\toprule
+\textbf{Modèle} & \textbf{Version} & \textbf{Origine} & \textbf{Métrique} & \textbf{Gate et promotion}\\
+\midrule
+classifieur & v1 & ConvNeXt-T, FP32 (INT8 statique rejeté) & 0,930 & passé, \texttt{@staging}\\
+classifieur & v2 & ConvNeXt-T, réévaluation intermédiaire & -- & passé, \texttt{@staging}\\
+classifieur & v3 & ConvNeXt-T, INT8 dynamique & 0,929 & passé, \texttt{@staging} puis \texttt{@production}\\
+classifieur & v4 & MobileNetV3-L (production : 0,929) & 0,952 & passé, \textbf{\texttt{@staging} + \texttt{@production}}\\
+\midrule
+détecteur & v1 & YOLO11s 960 px, seuil 0,30 & 0,225 & \textbf{échoué}\\
+détecteur & v2 & YOLO11s 960 px, seuil 0,20 & 0,225 & passé, \textbf{\texttt{@staging} + \texttt{@production}}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Architecture et cycle MLOps}\label{sec:mlops}
+
+\subsection{Vue d'ensemble}
+Tous les services tournent dans \texttt{docker compose}, sans dépendance à un service
+SaaS : stockage objet (MinIO), base de métadonnées (PostgreSQL), suivi et registre de
+modèles (MLflow), orchestration (Prefect), application (FastAPI, React) et monitoring
+(Prometheus, Alertmanager, Grafana). La figure~\ref{fig:archi} montre les flux
+principaux.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=2pt, align=center, text width=2.75cm,
+              minimum height=1.05cm, inner sep=3pt},
+  dev/.style={box, fill=black!6},
+  ops/.style={box, fill=ecoblue!10},
+  srv/.style={box, fill=orange!14},
+  mon/.style={box, fill=green!12},
+  arr/.style={-{Stealth[length=2mm]}, semithick},
+  lbl/.style={font=\scriptsize, text=black!75, align=center}
+]
+% rangée 0
+\node[dev] (git) at (0,0)    {\textbf{GitHub}\\[-1pt]{\scriptsize code, \texttt{.dvc}, \texttt{dvc.lock}}};
+\node[dev] (gha) at (4.3,0)  {\textbf{GitHub Actions}\\[-1pt]{\scriptsize CI, CD, CT}};
+\node[srv] (fe)  at (12.9,0) {\textbf{Frontend}\\[-1pt]{\scriptsize React 19 + Nginx}};
+% rangée 1
+\node[ops] (pref) at (4.3,-2.3) {\textbf{Prefect 3}\\[-1pt]{\scriptsize ingestion, training, monitoring, CT}};
+\node[srv] (api)  at (12.9,-2.3) {\textbf{API FastAPI}\\[-1pt]{\scriptsize ONNX Runtime, staging / prod}};
+% rangée 2
+\node[ops] (minio) at (0,-4.6)    {\textbf{MinIO (S3)}\\[-1pt]{\scriptsize remote DVC, artefacts}};
+\node[ops] (dvc)   at (4.3,-4.6)  {\textbf{Pipeline DVC}\\[-1pt]{\scriptsize \texttt{dvc repro}, 9 étapes}};
+\node[ops] (mlf)   at (8.6,-4.6)  {\textbf{MLflow}\\[-1pt]{\scriptsize suivi + registre}};
+\node[mon] (prom)  at (12.9,-4.6) {\textbf{Prometheus}\\[-1pt]{\scriptsize métriques, règles}};
+% rangée 3
+\node[mon] (graf) at (8.6,-6.9)  {\textbf{Grafana}\\[-1pt]{\scriptsize tableau de bord}};
+\node[mon] (am)   at (12.9,-6.9) {\textbf{Alertmanager}\\[-1pt]{\scriptsize routage des alertes}};
+
+\draw[arr] (git) -- node[lbl, above]{push} (gha);
+\draw[arr] (gha) -- node[lbl, above]{CD : GHCR $\rightarrow$ staging $\rightarrow$ prod} (fe);
+\draw[arr] (gha) -- node[lbl, right]{CT} (pref);
+\draw[arr] (pref) -- node[lbl, right]{\texttt{dvc repro}} (dvc);
+\draw[arr, {Stealth[length=2mm]}-{Stealth[length=2mm]}] (minio) -- node[lbl, above]{push\\pull} (dvc);
+\draw[arr] (dvc) -- node[lbl, above]{runs\\versions} (mlf);
+\draw[arr] (mlf.north) |- node[lbl, pos=0.75, below]{bundle \texttt{@production}} ([yshift=-3mm]api.west);
+\draw[arr] ([yshift=3mm]api.west) -- node[lbl, above]{journal des prédictions (JSONL)} ([yshift=3mm]pref.east);
+\draw[arr] (fe) -- node[lbl, right]{\texttt{/\allowbreak{}api}} (api);
+\draw[arr] (api) -- node[lbl, right]{\texttt{/\allowbreak{}metrics}} (prom);
+\draw[arr] (prom.south west) -- (graf.north east);
+\draw[arr] (prom) -- node[lbl, right]{alertes} (am);
+\draw[arr] (am.south) -- ++(0,-0.6) -| node[lbl, pos=0.25, below]{webhook CT (dérive détectée)} (-1.85,-2.3) -- (pref.west);
+\end{tikzpicture}
+\caption{Architecture d'EcoTri. Gris : développement ; bleu : plateforme MLOps ; orange : service ; vert : monitoring}\label{fig:archi}
+\end{figure}
+
+Un choix structure l'ensemble : \textbf{l'image Docker de l'API ne contient pas de
+poids}. Au démarrage, ou sur appel de \texttt{/\allowbreak{}admin/\allowbreak{}reload}, l'API télécharge depuis
+MLflow le \emph{bundle} de service de la version pointée par son alias. Le bundle
+contient le fichier ONNX, les métadonnées et la référence de dérive. Promouvoir un modèle
+ou revenir en arrière ne demande donc ni reconstruction d'image ni redéploiement.
+
+\subsection{Pipeline reproductible DVC}\label{sec:dvc}
+Le fichier \texttt{dvc.yaml} définit 9 étapes (figure~\ref{fig:dag}) ; tous les
+hyperparamètres sont centralisés dans \texttt{params.yaml}. DVC recalcule une étape
+seulement si son code, ses données ou ses paramètres ont changé. \texttt{dvc.lock} fige
+l'empreinte exacte de chaque entrée et sortie.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[
+  font=\small,
+  st/.style={draw, rounded corners=2pt, fill=ecoblue!10, minimum height=0.8cm,
+             minimum width=2.6cm, align=center},
+  src/.style={draw, dashed, rounded corners=2pt, fill=black!4, minimum height=0.8cm,
+              align=center, font=\scriptsize},
+  arr/.style={-{Stealth[length=2mm]}, semithick},
+  note/.style={font=\scriptsize, text=black!70, align=left, anchor=west}
+]
+\node[src] (gc)   at (0,0)    {\texttt{garbage\_}\\\texttt{classification.dvc}};
+\node[st]  (prep) at (3.4,0)  {\texttt{prepare}};
+\node[st]  (cv)   at (7.0,1.2) {\texttt{cross\_validate}};
+\node[st]  (tr)   at (7.0,0)  {\texttt{train}};
+\node[st]  (tb)   at (7.0,-1.2) {\texttt{train\_bench} $\times$4};
+\node[st]  (ev)   at (10.6,0) {\texttt{evaluate}};
+\node[st]  (bm)   at (10.6,-1.2) {\texttt{benchmark}};
+\node[src] (taco) at (0,-2.7) {\texttt{taco.dvc}};
+\node[st]  (pd)   at (3.4,-2.7) {\texttt{prepare\_det}};
+\node[st]  (td)   at (7.0,-2.7) {\texttt{train\_det}};
+\node[st]  (ed)   at (10.6,-2.7) {\texttt{evaluate\_det}};
+\draw[arr] (gc) -- (prep);
+\draw[arr] (prep) -- (tr);
+\draw[arr] (prep.east) -- ++(0.4,0) |- (cv.west);
+\draw[arr] (prep.east) -- ++(0.4,0) |- (tb.west);
+\draw[arr] (tr) -- (ev);
+\draw[arr] (tb) -- (bm);
+\draw[arr] (taco) -- (pd);
+\draw[arr] (pd) -- (td);
+\draw[arr] (td) -- (ed);
+\node[note] at (ev.east) {~ONNX, INT8,\\~gate, registre};
+\node[note] at (ed.east) {~ONNX, parité,\\~gate, registre};
+\node[note] at (bm.east) {~IC bootstrap,\\~McNemar};
+\end{tikzpicture}
+\caption{Graphe des étapes du pipeline DVC (\texttt{dvc dag})}\label{fig:dag}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Remotes} : \texttt{minio} (S3 sur \texttt{localhost:9000}),
+        \texttt{minio-docker} (même bucket, vu depuis les conteneurs) et \texttt{local}
+        (dossier de secours).
+  \item \textbf{Métriques et courbes versionnées} : \texttt{reports/\allowbreak{}metrics.json},
+        \texttt{reports/\allowbreak{}gate.json}, \texttt{reports/\allowbreak{}detection/\allowbreak{}metrics.json}, courbes
+        d'apprentissage ; consultables par \texttt{dvc metrics show} et \texttt{dvc plots show}.
+  \item \textbf{Ablations} : \texttt{dvc exp run -S train.loss=weighted\_ce} rejoue le
+        pipeline avec un paramètre modifié, et \texttt{dvc exp show} compare les essais.
+\end{itemize}
+
+\subsection{Suivi des expériences et registre MLflow}\label{sec:mlflow}
+
+\paragraph{Infrastructure.}
+Le serveur MLflow conteneurisé stocke ses métadonnées dans PostgreSQL et ses artefacts
+dans MinIO. Il sert les artefacts lui-même (\texttt{--serve-artifacts}), si bien que les
+clients (notebook, CI, API) n'ont besoin d'aucune clé S3. Les entraînements de ce projet
+ont été suivis dans un magasin SQLite (\texttt{mlflow.db}) : sur Kaggle, le notebook
+écrit dans ce magasin, rapatrié ensuite sur le poste local. Les captures de cette section
+proviennent de ce magasin, affiché par l'interface MLflow~3.18.
+
+\paragraph{Ce que chaque run enregistre.}
+Les scripts d'entraînement et d'évaluation journalisent automatiquement :
+\begin{itemize}
+  \item \textbf{les paramètres} : toute la section \texttt{data} et \texttt{train} de
+        \texttt{params.yaml}, plus le nombre de paramètres du réseau et le matériel
+        (\texttt{cuda} ou \texttt{cpu}), soit 25 paramètres par run d'entraînement ;
+  \item \textbf{les métriques par époque} : pertes d'entraînement et de validation,
+        exactitude et F1-macro de validation, taux d'apprentissage, durée d'époque ;
+  \item \textbf{les métriques d'évaluation} : scores de test, taille et latence des
+        fichiers ONNX FP32 et INT8, F1-macro du fichier servi ;
+  \item \textbf{les tags} : architecture, méthode de quantification, fichier servi,
+        verdict du quality gate ; MLflow ajoute la branche et le commit Git ;
+  \item \textbf{les artefacts} : modèle ONNX, rapport de classification, matrice de
+        confusion, exemples Grad-CAM, rapport de quantification.
+\end{itemize}
+
+\begin{table}[H]\centering\small
+\caption{Runs enregistrés dans MLflow}\label{tab:runs}
+\begin{tabularx}{\linewidth}{lllL}
+\toprule
+\textbf{Run} & \textbf{Matériel} & \textbf{Commit} & \textbf{Résultat principal}\\
+\midrule
+\multicolumn{4}{l}{\emph{Expérience \texttt{ecotri-waste-classification}}}\\
+\texttt{convnext\_tiny-focal} & GPU T4 (Kaggle) & \texttt{4af4985} & F1-macro test 0,930 ; registre v1 à v3\\
+\texttt{cv-baseline} & poste local & \texttt{7a4f5a5} & F1-macro CV 0,929 $\pm$ 0,008 (124 s)\\
+\texttt{baseline-mobilenetv3-ce} & CPU (poste local) & \texttt{7a4f5a5} & F1-macro test 0,952 ; registre v4\\
+\midrule
+\multicolumn{4}{l}{\emph{Expérience \texttt{ecotri-waste-detection}}}\\
+\texttt{yolo-yolo11s} & GPU T4 (Kaggle) & \texttt{4af4985} & mAP50 test 0,225 ; registre v1 et v2\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+La vue graphique de MLflow superpose les courbes des runs d'une même expérience
+(figure~\ref{fig:mlflowval}). C'est elle qui a révélé l'effondrement de ConvNeXt-T
+pendant l'affinage complet (section~\ref{sec:comparaison}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{mlflow_val_curves.png}
+\caption{Interface MLflow : métriques de validation par époque des runs de classification.
+En noir \texttt{baseline-mobilenetv3-ce}, en vert \texttt{convnext\_tiny-focal}}\label{fig:mlflowval}
+\end{figure}
+
+La page d'un run rassemble ses métriques, ses tags, son origine (fichier source, branche
+et commit Git) et le modèle enregistré qui en est issu (figure~\ref{fig:mlflowrun}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{mlflow_run_mobilenet.png}
+\caption{Interface MLflow : run \texttt{baseline-mobilenetv3-ce}, à l'origine de la
+version 4 du classifieur en production}\label{fig:mlflowrun}
+\end{figure}
+
+\paragraph{Registre de modèles.}
+Les modèles servis sont enregistrés sous \texttt{ecotri-classifier} et
+\texttt{ecotri-detector}. Chaque version porte le verdict du quality gate
+(\texttt{quality\_gate}) et la trace de ses promotions (\texttt{promoted\_staging},
+\texttt{promoted\_production}). Les alias \texttt{@staging} et \texttt{@production}
+désignent les versions chargées par les API correspondantes. Le tag de modèle
+\texttt{previous\_production = 3} mémorise la cible d'un éventuel rollback du classifieur
+(figures~\ref{fig:mlflowclf} et~\ref{fig:mlflowdet}, tableau~\ref{tab:registre}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{mlflow_registry_classifier.png}
+\caption{Registre MLflow : \texttt{ecotri-classifier}. La version 4 porte les alias
+\texttt{@production} et \texttt{@staging} ; le tag \texttt{previous\_production} pointe
+vers la version 3}\label{fig:mlflowclf}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth]{mlflow_registry_detector.png}
+\caption{Registre MLflow : \texttt{ecotri-detector}. La version 1 a échoué au quality
+gate ; la version 2 est en production}\label{fig:mlflowdet}
+\end{figure}
+
+\paragraph{Cycle de vie d'une version.}
+Le module \texttt{src/\allowbreak{}models/\allowbreak{}registry.py} enchaîne les étapes suivantes :
+\begin{enumerate}
+  \item \texttt{dvc repro} produit une nouvelle version et son bundle de service ;
+  \item le quality gate compare le candidat à \texttt{@production} ;
+  \item si le gate est passé : alias \texttt{@staging}, rechargement de l'API de staging
+        et test de fumée ;
+  \item alias \texttt{@production} ; l'ancienne cible est mémorisée dans le tag
+        \texttt{previous\_production} ; rechargement de l'API de production et test de
+        fumée ;
+  \item rollback : \texttt{python -m src.models.registry rollback --model classifier}
+        repointe l'alias sur la version précédente, puis \texttt{POST /\allowbreak{}admin/\allowbreak{}reload}.
+\end{enumerate}
+Chaque version du registre renvoie à son run MLflow, au commit Git et au
+\texttt{dvc.lock}. On peut donc remonter d'une prédiction servie jusqu'aux données
+exactes d'entraînement. Par exemple, le classifieur en production (v4) provient du run
+\texttt{baseline-mobilenetv3-ce}, lui-même lancé depuis le commit \texttt{7a4f5a5} de la
+branche \texttt{mlops-finalisation}.
+
+\subsection{Orchestration avec Prefect}
+\begin{table}[H]\centering\small
+\caption{Flows et déploiements Prefect (\texttt{src/\allowbreak{}pipelines/\allowbreak{}})}\label{tab:prefect}
+\begin{tabularx}{\linewidth}{lLP{3.6cm}}
+\toprule
+\textbf{Flow} & \textbf{Rôle} & \textbf{Déclenchement}\\
+\midrule
+\texttt{ingestion} & validation des nouvelles images (format, taille, classe connue), dédoublonnage MD5, \texttt{dvc add} + \texttt{push} & appelé par CT\\
+\texttt{training} & \texttt{dvc repro}, quality gate, promotion & appelé par CT\\
+\texttt{drift-monitoring} & rapport Evidently + rapport de monitoring ; déclenche CT si la part de dérive dépasse 0,4 & toutes les heures\\
+\texttt{continuous-training} & ingestion $\rightarrow$ entraînement $\rightarrow$ promotion & quotidien (2\,h), hebdomadaire (dimanche 3\,h), à la demande\\
+\texttt{model-status} & état des alias du registre & manuel\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Les tâches sont configurées avec des \emph{retries}, et des \emph{hooks} d'échec envoient
+une notification. Le déploiement \texttt{ct-on-demand} est appelé par le webhook
+d'Alertmanager, avec un délai de garde de 6 heures pour éviter des réentraînements en
+cascade.
+
+\subsection{Intégration, livraison et entraînement continus}
+\begin{table}[H]\centering\small
+\caption{Workflows GitHub Actions (\texttt{.github/\allowbreak{}workflows/\allowbreak{}})}\label{tab:cicd}
+\begin{tabularx}{\linewidth}{lP{3.6cm}L}
+\toprule
+\textbf{Workflow} & \textbf{Déclencheurs} & \textbf{Jobs}\\
+\midrule
+CI & push, pull request & lint (flake8, black) ; tests unitaires et d'intégration avec couverture ; tests ML (PyTorch CPU) ; frontend (eslint, prettier, build) ; validation des configurations (DVC, Prometheus, Alertmanager, Compose, Grafana) ; build des images ; test de fumée du pipeline complet sur données synthétiques\\
+CD & push sur \texttt{main}, tag \texttt{v*}, manuel & CI $\rightarrow$ build et push sur GHCR (tag = SHA) $\rightarrow$ déploiement staging + tests $\rightarrow$ déploiement prod ; rollback manuel\\
+CT & push de \texttt{data/\allowbreak{}*.dvc}, \texttt{params.yaml}, code de \texttt{src/\allowbreak{}data} ou \texttt{src/\allowbreak{}models} ; \texttt{repository\_\allowbreak{}dispatch} ; dimanche 3\,h UTC ; manuel & lance le flow Prefect si un serveur est configuré, sinon réentraîne sur le runner : \texttt{dvc pull} $\rightarrow$ \texttt{dvc repro} $\rightarrow$ gate $\rightarrow$ \texttt{dvc push} $\rightarrow$ pull request avec \texttt{dvc.lock} et métriques\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le test de fumée (\texttt{make smoke}, job \texttt{pipeline-smoke}) vérifie toute la
+chaîne en quelques minutes, sans les vrais jeux de données. Dans une copie isolée du
+dépôt, il génère des images synthétiques, lance \texttt{dvc repro} avec des paramètres
+réduits (\texttt{configs/\allowbreak{}params.smoke.yaml}), enregistre le modèle dans MLflow, sert l'API
+depuis le registre et produit un rapport Evidently.
+
+\subsection{Conteneurisation et environnements}
+\begin{itemize}
+  \item \textbf{Backend} : image multi-étapes (\texttt{python:3.11-slim}), utilisateur non
+        root, \texttt{HEALTHCHECK}, sans poids de modèle.
+  \item \textbf{Frontend} : build \texttt{node:22-alpine} puis service statique par
+        \texttt{nginx:1.27-alpine}, qui relaie \texttt{/\allowbreak{}api} vers le backend.
+  \item \textbf{Entraînement et worker Prefect} : \texttt{docker/\allowbreak{}train.Dockerfile} ;
+        \textbf{MLflow} : \texttt{docker/\allowbreak{}mlflow.Dockerfile}.
+  \item \textbf{Environnements} : \texttt{configs/\allowbreak{}environments/\allowbreak{}\{dev,staging,prod\}.env}.
+        La même image est utilisée partout ; seule la configuration change (source du
+        modèle, alias suivi).
+  \item \textbf{Profils Compose} : application et monitoring par défaut ; plateforme
+        MLOps (\texttt{--profile mlops}) ; registre Docker local \texttt{registry:2}
+        (\texttt{--profile registry}).
+\end{itemize}
+
+\subsection{Déploiement et rollback}
+Le dossier \texttt{deploy/\allowbreak{}} décrit un serveur unique qui héberge staging, production et
+plateforme (\texttt{docker-compose.server.yml}). Caddy sert de reverse proxy HTTPS avec
+certificats automatiques. Le script \texttt{deploy.sh}, appelé en SSH par le workflow CD :
+\begin{enumerate}
+  \item mémorise le tag d'image en service ;
+  \item tire et démarre la nouvelle image ;
+  \item exécute un test de fumée (\texttt{/\allowbreak{}health} avec modèle chargé, puis
+        \texttt{/\allowbreak{}predict}) ;
+  \item en cas d'échec, redéploie l'ancien tag et sort en erreur. Le job échoue avant
+        l'étape de production, qui n'est donc jamais touchée.
+\end{enumerate}
+\texttt{rollback.sh} permet un retour arrière manuel de l'image ou du seul modèle.
+Le déploiement distant est activé par la variable de dépôt \texttt{DEPLOY\_ENABLED} ;
+sans serveur configuré, les mêmes conteneurs tournent en local.
+
+% =====================================================================
+\section{Service et application}\label{sec:service}
+
+\subsection{API FastAPI}
+\begin{table}[H]\centering\small
+\caption{Routes de l'API (documentation OpenAPI interactive sur \texttt{/\allowbreak{}docs})}\label{tab:api}
+\begin{tabularx}{\linewidth}{llL}
+\toprule
+\textbf{Méthode} & \textbf{Route} & \textbf{Rôle}\\
+\midrule
+GET  & \texttt{/\allowbreak{}health} & état du service et des modèles chargés\\
+GET  & \texttt{/\allowbreak{}model/\allowbreak{}metadata} & classes, bacs, version, métriques du modèle servi\\
+POST & \texttt{/\allowbreak{}predict} & classe, confiance, bac, top-5 (ONNX)\\
+POST & \texttt{/\allowbreak{}predict/\allowbreak{}visualize} & image PNG avec carte Grad-CAM et boîte\\
+POST & \texttt{/\allowbreak{}predict/\allowbreak{}explain} & prédiction + Grad-CAM + boîte au format JSON\\
+POST & \texttt{/\allowbreak{}detect} & détection YOLO : boîtes, classes et bacs\\
+POST & \texttt{/\allowbreak{}admin/\allowbreak{}reload} & recharge le bundle de l'alias (jeton \texttt{X-Admin-Token})\\
+GET  & \texttt{/\allowbreak{}monitoring/\allowbreak{}stats} & compteurs de prédictions et de latences\\
+GET  & \texttt{/\allowbreak{}monitoring/\allowbreak{}drift} & état de la dérive en ligne par descripteur\\
+GET  & \texttt{/\allowbreak{}metrics} & métriques Prometheus\\
+GET  & \texttt{/\allowbreak{}model/\allowbreak{}benchmark} & résultats du benchmark, s'il a été exécuté\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Les entrées et sorties sont validées par des schémas Pydantic. Les erreurs renvoient des
+codes HTTP explicites : 400 (fichier non image ou illisible), 413 (fichier trop
+volumineux), 422 (fichier manquant), 401 (jeton d'administration invalide), 404
+(benchmark absent), 503 (modèle non chargé), 500 (erreur d'inférence). Chaque requête porte un identifiant
+\texttt{X-Request-ID}, repris dans les journaux.
+
+\subsection{Interface React}
+Le frontend (React 19, TypeScript, Tailwind, Vite) propose trois façons de soumettre une
+image : import par glisser-déposer, galerie d'exemples, webcam (capture unique ou flux
+continu). Le résultat affiche la classe, le bac, les probabilités, la carte Grad-CAM avec
+sa boîte et la latence. Une vue \og Détection \fg{} dessine les boîtes YOLO, une couleur
+par classe. Deux vues orientées MLOps exposent le benchmark et le monitoring (état de
+dérive par descripteur). Un indicateur interroge \texttt{/\allowbreak{}health} toutes les 10 secondes
+pour signaler un backend indisponible.
+
+\subsection{Démonstration de l'application}\label{sec:demo}
+Les captures suivantes ont été réalisées sur l'environnement DEV (poste local, exécution
+CPU), avec la version 4 du classifieur et la version 2 du détecteur.
+
+\paragraph{Page d'accueil.}
+Le bandeau supérieur indique l'état du service : API en ligne, environnement DEV,
+versions des deux modèles servis et matériel d'exécution (figure~\ref{fig:appaccueil}).
+L'utilisateur choisit entre la classification d'un objet unique et la détection YOLO
+multi-objets, puis entre trois sources d'image : import, exemples et webcam. Le panneau
+\og Modèle en production \fg{} est alimenté par la route \texttt{/\allowbreak{}model/\allowbreak{}metadata}. Il
+indique notamment que l'environnement DEV sert le fichier \texttt{model.onnx} (FP32),
+la variante la plus rapide pour MobileNetV3 (section~\ref{sec:quantif}). Le choix du
+fichier servi relève donc de la configuration de chaque environnement, sans changer
+l'image Docker.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.88\linewidth]{app_accueil.png}
+\caption{Application EcoTri : page d'accueil (environnement DEV)}\label{fig:appaccueil}
+\end{figure}
+
+\paragraph{Classification et explicabilité.}
+Sur la photo d'une batterie, le modèle prédit \og Pile / batterie \fg{} avec 96,8\,\% de
+confiance et recommande le point de collecte des piles (figure~\ref{fig:appclassif}).
+Les cinq classes les plus probables sont affichées ; la deuxième, \og Papier \fg{}, ne
+recueille que 2,7\,\%. La carte Grad-CAM est superposée à l'image avec la boîte dérivée
+(seuil de 50\,\%). L'utilisateur peut masquer la carte ou la boîte, régler l'opacité et
+exporter le rendu en PNG. L'activation se concentre sur les bords de l'étiquette et sur
+le texte imprimé (\og DO NOT DISPOSE OF FIRE \fg{}) : on retrouve l'usage d'indices
+textuels déjà observé en section~\ref{sec:gradcam}.
+
+Le panneau Monitoring se met à jour après la requête : une prédiction, aucune confiance
+inférieure à 50\,\% et une distribution des classes prédites à 100\,\% \og Pile /
+batterie \fg{}. La dérive reste indéterminée tant que la fenêtre compte moins de
+30 requêtes. La latence affichée (133 ms) est celle de la toute première inférence
+après le démarrage du service : ONNX Runtime initialise ses ressources lors de ce premier
+appel. Elle n'est pas comparable aux 6 ms mesurées en régime établi.
+
+\begin{figure}[H]\centering
+\begin{subfigure}[b]{0.62\linewidth}\centering
+  \includegraphics[width=\linewidth]{app_classif.png}
+  \caption{Vue complète, panneau Monitoring mis à jour}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.33\linewidth}\centering
+  \includegraphics[width=\linewidth]{app_classif_zoom.png}
+  \caption{Résultat détaillé}
+\end{subfigure}
+\caption{Classification d'une batterie avec carte Grad-CAM, bac recommandé et top-5}\label{fig:appclassif}
+\end{figure}
+
+\paragraph{Détection multi-objets.}
+En mode détection, chaque objet reçoit une boîte, une classe et un bac ; un résumé
+compte les objets par bac. Le curseur de seuil (25\,\% par défaut) filtre les boîtes
+côté client, sans nouvelle requête. Sur la photo d'une poubelle débordante
+(figure~\ref{fig:apppoubelle}), quatre objets sont détectés et tous orientés vers le bac
+jaune : sac noir, bouteilles et emballages. La bouteille couchée au premier plan et le
+récipient jaune sont manqués, ce qui illustre le faible rappel du détecteur (0,23). Le
+temps d'inférence atteint 338 ms sur CPU (466 ms aller-retour), dans le budget de 500 ms.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.7\linewidth]{app_yolo_poubelle.png}
+\caption{Détection YOLO sur une photo importée : quatre objets orientés vers le bac jaune}\label{fig:apppoubelle}
+\end{figure}
+
+\paragraph{Webcam.}
+L'onglet Webcam permet une capture unique ou une inférence continue
+(figure~\ref{fig:appwebcam}). Les deux objets tenus devant la caméra, un flacon et une
+bouteille d'eau, sont reconnus comme du plastique, en 216 à 256 ms d'inférence. Avec un seuil abaissé à 10\,\%, la
+bouteille d'eau reçoit une boîte principale à 82\,\%, mais aussi trois boîtes secondaires
+(36\,\%, 24\,\%, 10\,\%) sur des parties du même objet. La suppression des non-maxima
+(IoU 0,45) ne fusionne pas une boîte partielle incluse dans une plus grande. Le seuil par
+défaut de 25\,\% en élimine une partie.
+
+\begin{figure}[H]\centering
+\begin{subfigure}[b]{0.41\linewidth}\centering
+  \includegraphics[height=5.2cm]{app_yolo_webcam_flacon.png}
+  \caption{Flacon : deux boîtes \og Plastique \fg{}}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.57\linewidth}\centering
+  \includegraphics[height=5.2cm]{app_yolo_webcam_bouteille.png}
+  \caption{Bouteille d'eau : 82\,\% et boîtes partielles}
+\end{subfigure}
+\caption{Détection en direct depuis la webcam (seuil abaissé à 10\,\%)}\label{fig:appwebcam}
+\end{figure}
+
+\paragraph{Scènes réelles.}
+Les deux dernières photos ressemblent aux images de TACO : des déchets dans leur
+environnement (figure~\ref{fig:appreel}).
+\begin{itemize}
+  \item \textbf{Trottoir.} Le sac plastique est détecté à 82\,\%. Avec un seuil de
+        10\,\%, apparaissent aussi dix boîtes \og Résiduel \fg{} (classe
+        \texttt{other}) entre 10 et 11\,\% sur les pavés, et une roue de voiture classée
+        papier/carton à 16\,\%. Au seuil par défaut de 25\,\%, ces fausses détections
+        disparaissent toutes.
+  \item \textbf{Terrain en chantier.} Deux canettes sont détectées comme métal à 91\,\%
+        et 84\,\%, et un objet en bas de l'image comme plastique à 46\,\%. Quelques
+        boîtes métal plus faibles (13 et 14\,\%) s'y ajoutent.
+\end{itemize}
+Ces essais confirment le comportement mesuré en section~\ref{sec:resultats} : le
+détecteur reconnaît bien les objets saillants en plastique et en métal. En revanche, un
+seuil bas produit de nombreux faux positifs, surtout pour la classe hétérogène
+\texttt{other}. Un seuil d'au moins 25\,\% s'impose en usage réel.
+
+\begin{figure}[H]\centering
+\begin{subfigure}[b]{0.49\linewidth}\centering
+  \includegraphics[height=7.2cm]{app_yolo_rue.png}
+  \caption{Trottoir (seuil 10\,\%)}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{0.49\linewidth}\centering
+  \includegraphics[height=7.2cm]{app_yolo_chantier.png}
+  \caption{Terrain en chantier}
+\end{subfigure}
+\caption{Détection sur des photos prises en extérieur}\label{fig:appreel}
+\end{figure}
+
+\subsection{Tests}
+\begin{table}[H]\centering\small
+\caption{Suite de tests (\texttt{pytest}, 74 tests)}\label{tab:tests}
+\begin{tabularx}{\linewidth}{lrL}
+\toprule
+\textbf{Fichier} & \textbf{Tests} & \textbf{Couverture fonctionnelle}\\
+\midrule
+\texttt{unit/\allowbreak{}test\_data.py} & 6 & découpage sans fuite et déterministe, validation des images, ingestion de nouvelles données\\
+\texttt{unit/\allowbreak{}test\_detection\_data.py} & 5 & correspondance des classes, conversion COCO $\rightarrow$ YOLO, découpage par image, préparation TACO de bout en bout\\
+\texttt{unit/\allowbreak{}test\_features.py} & 8 & descripteurs d'image, prétraitement, carte Grad-CAM, letterbox, NMS et décodage YOLO\\
+\texttt{unit/\allowbreak{}test\_model.py} & 8 & quality gate (4 cas), promotion et rollback, validation croisée, Focal Loss, gel du réseau\\
+\texttt{unit/\allowbreak{}test\_monitoring\_offline.py} & 6 & journal JSONL, rapport Evidently, rapport de monitoring, webhook CT avec délai de garde\\
+\texttt{integration/\allowbreak{}test\_api.py} & 17 & routes, erreurs 400 et 503, Grad-CAM, OpenAPI, prétraitement\\
+\texttt{integration/\allowbreak{}test\_detect\_and\_admin.py} & 12 & détection, erreurs 413, 422 et 503, budget de latence, journalisation, rechargement, chargement depuis l'alias MLflow\\
+\texttt{integration/\allowbreak{}test\_inference\_onnx.py} & 5 & service ONNX et repli FP32, correspondance des bacs, outils statistiques du benchmark\\
+\texttt{integration/\allowbreak{}test\_monitoring\_api.py} & 7 & test KS, détecteur de dérive, \texttt{/\allowbreak{}metrics}, \texttt{/\allowbreak{}model/\allowbreak{}benchmark}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Lors de la dernière exécution locale (décembre 2026), 72 tests sur 74 passent. Les deux
+échecs concernent les tests du rapport Evidently : l'environnement local a installé
+pandas~3, incompatible avec Evidently~0.7, car \texttt{requirements.txt} ne borne pas
+pandas (\texttt{pandas>=2.2}). Ajouter la borne \texttt{pandas<3} corrige le problème.
+
+% =====================================================================
+\section{Monitoring et maintenance}\label{sec:monitoring}
+
+\subsection{Journalisation}
+L'API écrit deux flux :
+\begin{itemize}
+  \item des \textbf{journaux applicatifs} JSON sur la sortie standard (horodatage, niveau,
+        identifiant de requête, route, code de retour, durée, environnement) ;
+  \item un \textbf{journal des prédictions} au format JSONL
+        (\texttt{logs/\allowbreak{}<env>/\allowbreak{}predictions.jsonl}, rotation 5\,$\times$\,50 Mo). Il
+        contient la version du modèle, la classe, la confiance, le top-3 ou les
+        détections, la latence et les descripteurs de l'image. C'est la matière première
+        de la détection de dérive hors ligne, et il permet d'auditer chaque réponse.
+\end{itemize}
+
+\subsection{Métriques et tableau de bord}
+Le point \texttt{/\allowbreak{}metrics} expose des compteurs et histogrammes Prometheus :
+\begin{itemize}
+  \item trafic et erreurs HTTP par route, code et environnement ;
+  \item latence HTTP et latences d'inférence et de détection ;
+  \item distribution des classes prédites ;
+  \item histogramme des confiances et nombre de prédictions peu sûres ;
+  \item objets détectés par image ;
+  \item statistiques de dérive (KS, \emph{p}-valeurs, TVD) ;
+  \item rechargements de modèle et version servie.
+\end{itemize}
+Un tableau de bord Grafana provisionné (variable \texttt{env} = dev, staging, prod)
+regroupe service, prédictions, dérive, détection et rechargements.
+
+\subsection{Détection de dérive}\label{sec:derive}
+La surveillance fonctionne à deux niveaux (tableau~\ref{tab:derive}).
+
+\begin{table}[H]\centering\small
+\caption{Deux niveaux de détection de dérive}\label{tab:derive}
+\begin{tabularx}{\linewidth}{lLL}
+\toprule
+ & \textbf{En ligne (temps réel)} & \textbf{Hors ligne (lot)}\\
+\midrule
+Outil & tests KS dans l'API (\texttt{backend/\allowbreak{}app/\allowbreak{}drift.py}) & Evidently \texttt{DataDriftPreset}\\
+Variables & luminosité, contraste, saturation, netteté, ratio d'aspect, confiance ; distribution des classes & mêmes descripteurs, lus dans le journal JSONL\\
+Référence & échantillon du train (bundle du modèle) & idem\\
+Fenêtre & 200 dernières requêtes (30 minimum) & 500 dernières prédictions\\
+Décision & alertes Prometheus & part de variables en dérive $\geq$ 0,4 $\rightarrow$ CT\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Pour chaque descripteur, le test de Kolmogorov-Smirnov compare la distribution empirique
+de la fenêtre courante $F_{\text{cur}}$ à celle de la référence $F_{\text{ref}}$ :
+\begin{equation}
+  D = \sup_x \,\bigl|F_{\text{cur}}(x) - F_{\text{ref}}(x)\bigr| .
+\end{equation}
+Six tests sont menés simultanément (cinq descripteurs et la confiance). Pour garder un
+taux global de fausses alertes inférieur à $\alpha = 0{,}01$, la correction de
+Bonferroni fixe le seuil de chaque test à $\alpha/6 \approx 0{,}0017$. La dérive des
+prédictions est mesurée par la distance de variation totale entre la distribution des
+classes prédites $\hat{p}$ et celle de l'entraînement $q$ :
+\begin{equation}
+  \mathrm{TVD}(\hat{p}, q) = \frac{1}{2}\sum_{c=1}^{K} \bigl|\hat{p}_c - q_c\bigr| .
+\end{equation}
+Le script \texttt{scripts/\allowbreak{}simulate\_drift.py} permet de vérifier la chaîne : il envoie
+60 images normales puis 60 images assombries et floutées, ce qui doit déclencher les
+alertes de dérive de luminosité et de netteté.
+
+\subsection{Alertes}
+\begin{table}[H]\centering\small
+\caption{Règles d'alerte Prometheus (\texttt{monitoring/\allowbreak{}prometheus/\allowbreak{}alerts.yml})}\label{tab:alertes}
+\begin{tabularx}{\linewidth}{lLl}
+\toprule
+\textbf{Alerte} & \textbf{Condition} & \textbf{Action}\\
+\midrule
+\texttt{BackendDown} & cible injoignable pendant 30 s & notification\\
+\texttt{HighErrorRate} & plus de 5\,\% de réponses 5xx sur 5 min & notification, envisager un rollback\\
+\texttt{HighInferenceLatencyP95} & p95 d'inférence $>$ 200 ms & notification\\
+\texttt{HighDetectionLatencyP95} & p95 de détection $>$ 500 ms & notification\\
+\texttt{InputDataDrift} & test KS significatif sur un descripteur & webhook CT\\
+\texttt{ConfidenceDrift} & test KS significatif sur la confiance & webhook CT\\
+\texttt{PredictionDistributionShift} & TVD $>$ 0,3 & webhook CT\\
+\texttt{HighLowConfidenceRate} & plus de 30\,\% de prédictions de confiance $<$ 0,5 & notification\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Procédure de réentraînement}
+\begin{enumerate}
+  \item \textbf{Déclencheurs} : nouvelles images déposées dans
+        \texttt{data/\allowbreak{}incoming/\allowbreak{}<classe>/\allowbreak{}} (flow quotidien), dérive (rapport Evidently
+        horaire ou alerte), planification hebdomadaire, modification des données ou des
+        paramètres dans Git (workflow CT), ou lancement manuel.
+  \item \textbf{Ingestion} : validation, dédoublonnage, copie dans \texttt{data/\allowbreak{}raw},
+        \texttt{dvc add} et \texttt{dvc push}.
+  \item \textbf{Réentraînement} : \texttt{dvc repro} ; seules les étapes affectées sont
+        recalculées.
+  \item \textbf{Quality gate}, puis promotion \texttt{@staging} et \texttt{@production},
+        chacune suivie d'un rechargement et d'un test de fumée.
+  \item \textbf{Rollback} si nécessaire, par alias (modèle) ou par tag (image).
+\end{enumerate}
+
+% =====================================================================
+\section{Organisation de l'équipe}\label{sec:equipe}
+L'équipe compte quatre membres : Achref Boukadi, Khaoula Blidi, Mohamed Seddik Yazidi et
+Siwar Zalfani. Chacun mène une partie du projet, mais tous restent responsables de
+l'ensemble du code (tableau~\ref{tab:roles}).
+
+\begin{table}[H]\centering\small
+\caption{Rôles et responsabilités (\texttt{CONTRIBUTING.md})}\label{tab:roles}
+\begin{tabularx}{\linewidth}{lL}
+\toprule
+\textbf{Rôle} & \textbf{Responsabilités principales}\\
+\midrule
+Lead Deep Learning & données, entraînement, benchmark, ablations, Grad-CAM, quantification\\
+Lead MLOps & DVC et MinIO, MLflow et registre, Prefect, CI/CD/CT, reproductibilité\\
+Lead Backend \& Ops & FastAPI, tests, Prometheus/Grafana, dérive, déploiement\\
+Lead Frontend \& UX & interface React, webcam, Grad-CAM, vues Benchmark et Monitoring\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Le dépôt suit un flux Git à trois niveaux :
+\begin{itemize}
+  \item \texttt{main} est stable et protégée : pull request obligatoire, une approbation,
+        CI au vert ;
+  \item \texttt{develop} intègre les fonctionnalités ;
+  \item une branche par tâche (\texttt{feat/\allowbreak{}<membre>-<sujet>}, \texttt{fix/\allowbreak{}\ldots},
+        \texttt{exp/\allowbreak{}<modèle>}).
+\end{itemize}
+Les messages de commit suivent la convention \emph{Conventional Commits}. Chaque pull
+request est relue par un membre d'un autre rôle, pour diffuser la connaissance du code.
+Le travail a été découpé en quatre jalons : démarrage (données, dépôt, squelettes),
+modélisation (baseline, modèle avancé, MLflow, CI), API et conteneurs (benchmark,
+Grad-CAM, monitoring) et soutenance (déploiement, alertes, finitions).
+
+% =====================================================================
+\section{Limites et perspectives}\label{sec:limites}
+
+\subsection{Limites}
+\begin{enumerate}
+  \item \textbf{Comparaison d'architectures incomplète.} Le benchmark des quatre
+        architectures (MobileNetV3-L, ResNet-50, EfficientNetV2-S, ConvNeXt-T) est
+        entièrement implémenté : étapes \texttt{train\_bench} et \texttt{benchmark},
+        intervalles de confiance bootstrap (1\,000 tirages), test de McNemar, front de
+        Pareto précision/latence. Il n'a pas encore été exécuté, faute de budget GPU.
+        Les ablations sur la perte et sur MixUp/CutMix (\texttt{dvc exp}) non plus. La
+        conclusion de la section~\ref{sec:comparaison} porte donc sur deux recettes, et
+        la significativité de l'écart n'est pas établie formellement.
+  \item \textbf{Affinage de ConvNeXt-T non maîtrisé.} Le modèle avancé n'a jamais
+        dépassé son état de fin de warm-up ; son potentiel reste inconnu.
+  \item \textbf{Biais du jeu de données.} Les images web montrent un objet propre, centré,
+        sur fond uni, avec des conditions de prise de vue propres à chaque classe
+        (section~\ref{sec:biais}). Le score de 0,952 surestime vraisemblablement la
+        performance sur des photos prises par les usagers. Le score bien plus bas du
+        détecteur sur les photos réelles de TACO en donne un aperçu.
+  \item \textbf{Détecteur insuffisant.} Avec un mAP50 de 0,225 et un rappel de 0,23, il
+        sert à la démonstration et reste loin d'un usage réel. Deux classes ne sont pas
+        apprises, et son seuil d'acceptation a été revu à la baisse après mesure.
+  \item \textbf{Règle de quantification.} Elle ignore la latence : pour MobileNetV3, le
+        fichier servi (INT8) est plus lent que le FP32 à précision égale.
+  \item \textbf{Dérive de bas niveau.} Les descripteurs surveillés (luminosité,
+        netteté\ldots) détectent un changement de caméra ou d'éclairage. Ils ne détectent
+        pas une dérive sémantique, par exemple un nouveau type d'emballage. Sans retour
+        des usagers, la confiance du modèle est le seul indicateur de performance en
+        production.
+  \item \textbf{Déploiement cloud.} La chaîne de déploiement distant est prête, mais
+        elle dépend d'un serveur et de secrets à configurer (\texttt{DEPLOY\_ENABLED}).
+\end{enumerate}
+
+\subsection{Perspectives}
+\begin{itemize}
+  \item Exécuter le benchmark et les ablations, et conclure avec les intervalles de
+        confiance et le test de McNemar.
+  \item Reprendre l'affinage de ConvNeXt-T : taux d'apprentissage plus faible pour le
+        réseau que pour la tête, décroissance par couche, warm-up plus long.
+  \item Choisir la variante servie par latence parmi les variantes valides. Évaluer
+        pour MobileNetV3 la quantification statique par canal ou l'entraînement conscient
+        de la quantification.
+  \item Améliorer le détecteur : davantage de données (annotations TACO non officielles,
+        augmentation par copier-coller), inférence par tuiles pour les petits objets,
+        YOLO11m, fusion des classes trop rares.
+  \item Collecter les corrections des usagers depuis l'interface pour obtenir une vérité
+        terrain en production (apprentissage actif) et mesurer la performance réelle.
+  \item Surveiller la dérive sur les représentations du réseau (distance entre
+        distributions d'embeddings) en plus des descripteurs d'image.
+  \item Déployer sur un équipement embarqué (Raspberry Pi) : 6 ms d'inférence FP32 et
+        17 Mo le rendent envisageable.
+\end{itemize}
+
+% =====================================================================
 \section{Conclusion}
+EcoTri atteint ses objectifs principaux. Le classifieur en production dépasse largement
+le seuil fixé (F1-macro 0,952 pour 0,85 demandé), en 6 à 10 ms sur CPU et avec un modèle
+de 17 Mo. Le détecteur franchit son seuil révisé et montre l'écart entre images web et
+photos réelles.
+
+Le projet montre aussi que les gains viennent souvent de la rigueur expérimentale plus
+que de la taille du modèle. Une recette simple, bien affinée, bat un réseau six fois plus
+gros mal affiné. Une quantification n'est utile que si elle correspond à la structure du
+réseau. Un critère d'acceptation doit porter sur l'artefact réellement déployé.
+
+Côté MLOps, toute la chaîne est en place sans service SaaS : données versionnées,
+pipeline reproductible en une commande, registre avec promotion et rollback sans
+redéploiement, CI/CD/CT, monitoring et boucle fermée de la dérive au réentraînement.
+Les suites naturelles sont l'exécution du benchmark complet et la collecte de données
+réelles auprès des usagers.
+
+% =====================================================================
+\begin{thebibliography}{99}\small
+\bibitem{sculley2015} D.~Sculley et al. \titreen{Hidden Technical Debt in Machine Learning Systems}. NeurIPS, 2015.
+\bibitem{garbagedata} M.~Abla. \titreen{Garbage Classification (12 classes)}. Kaggle, \url{https://www.kaggle.com/datasets/mostafaabla/garbage-classification}.
+\bibitem{taco} P.~F.~Proença, P.~Simões. \titreen{TACO: Trash Annotations in Context for Litter Detection}. \foreignlanguage{english}{arXiv:2003.06975}, 2020.
+\bibitem{randaugment} E.~D.~Cubuk, B.~Zoph, J.~Shlens, Q.~V.~Le. \titreen{RandAugment: Practical Automated Data Augmentation with a Reduced Search Space}. CVPR Workshops, 2020.
+\bibitem{timm} R.~Wightman. \titreen{PyTorch Image Models}. \url{https://github.com/huggingface/pytorch-image-models}, 2019.
+\bibitem{focal} T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, P.~Dollár. \titreen{Focal Loss for Dense Object Detection}. ICCV, 2017.
+\bibitem{mixup} H.~Zhang, M.~Cisse, Y.~N.~Dauphin, D.~Lopez-Paz. \titreen{mixup: Beyond Empirical Risk Minimization}. ICLR, 2018.
+\bibitem{cutmix} S.~Yun, D.~Han, S.~J.~Oh, S.~Chun, J.~Choe, Y.~Yoo. \titreen{CutMix: Regularization Strategy to Train Strong Classifiers with Localizable Features}. ICCV, 2019.
+\bibitem{convnext} Z.~Liu, H.~Mao, C.-Y.~Wu, C.~Feichtenhofer, T.~Darrell, S.~Xie. \titreen{A ConvNet for the 2020s}. CVPR, 2022.
+\bibitem{mobilenetv3} A.~Howard et al. \titreen{Searching for MobileNetV3}. ICCV, 2019.
+\bibitem{yolo11} G.~Jocher, J.~Qiu. \titreen{Ultralytics YOLO11}. \url{https://github.com/ultralytics/ultralytics}, 2024.
+\bibitem{gradcam} R.~R.~Selvaraju et al. \titreen{Grad-CAM: Visual Explanations from Deep Networks via Gradient-Based Localization}. ICCV, 2017.
+\end{thebibliography}
+
+% =====================================================================
+\appendix
+\section{Reproduire les résultats}
+\begin{lstlisting}
+git clone <depot> && cd ecotri
+cp .env.example .env
+docker compose --profile mlops up -d --build    # app, monitoring, MinIO, MLflow, Prefect
+make setup                                      # environnement Python
+dvc pull                                        # donnees et artefacts depuis MinIO
+dvc repro                                       # pipeline complet
+dvc metrics show                                # metriques versionnees
+make promote MODEL=classifier && make promote MODEL=detector
+pytest -v                                       # 74 tests
+make smoke                                      # pipeline sur donnees synthetiques
+python scripts/simulate_drift.py                # demonstration de la derive
+python report/figures/make_figures.py           # figures de ce rapport
+\end{lstlisting}
+
+\begin{table}[H]\centering\small
+\caption{Services exposés en local}
+\begin{tabular}{ll}
+\toprule
+\textbf{Service} & \textbf{Adresse}\\
+\midrule
+Application (classification + détection) & \url{http://localhost:8080}\\
+API, documentation Swagger & \url{http://localhost:8000/docs}\\
+MLflow & \url{http://localhost:5000}\\
+Prefect & \url{http://localhost:4200}\\
+Grafana, Prometheus, Alertmanager & ports 3000, 9090, 9093\\
+Console MinIO & \url{http://localhost:9001}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Paramètres du quality gate}
+\begin{lstlisting}
+quality_gate:
+  classifier:
+    metric: serving_test_f1_macro   # F1-macro test du fichier ONNX servi
+    min_value: 0.85
+    max_regression: 0.005           # tolerance vs @production
+    max_latency_ms: 150
+  detector:
+    metric: test_map50
+    min_value: 0.20                 # baseline YOLO11n (0.140) + marge
+    max_regression: 0.01
+    max_latency_ms: 500
+\end{lstlisting}
 
 \end{document}
